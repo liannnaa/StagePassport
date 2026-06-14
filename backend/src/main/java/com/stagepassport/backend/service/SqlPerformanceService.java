@@ -1,6 +1,9 @@
 package com.stagepassport.backend.service;
 
+import com.stagepassport.backend.dto.performance.PerformanceRequest;
 import com.stagepassport.backend.dto.performance.PerformanceResponse;
+import com.stagepassport.backend.dto.performance.PerformanceUpdateRequest;
+
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,12 +35,13 @@ public class SqlPerformanceService {
 
         jdbcTemplate.update("""
             INSERT INTO performances (
-                id, user_id, artist_id, show_id, venue_id, genre_id, sub_genre_id,
+                id, firestore_id, user_id, artist_id, show_id, venue_id, genre_id, sub_genre_id,
                 billing, raw_date, date_sort_key
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             performanceId,
+            performance.id(),
             userId,
             artistId,
             showId,
@@ -73,6 +77,223 @@ public class SqlPerformanceService {
     ) {
         for (PerformanceResponse performance : performances) {
             createFromPerformance(firebaseUid, performance);
+        }
+    }
+
+    @Transactional
+    public void updatePerformance(
+            String firebaseUid,
+            String firestorePerformanceId,
+            PerformanceRequest request
+    ) {
+        UUID userId = ensureUser(firebaseUid);
+        UUID artistId = ensureArtist(userId, request.artist());
+        UUID venueId = ensureVenue(userId, request.venue(), request.city());
+        UUID showId = ensureShow(
+                userId,
+                request.showName(),
+                request.showId(),
+                venueId,
+                request.city(),
+                request.date()
+        );
+        UUID genreId = ensureGenre(userId, request.genre(), null);
+        UUID subGenreId = ensureGenre(userId, request.subGenre(), genreId);
+
+        UUID performanceId = findPerformanceIdByFirestoreId(userId, firestorePerformanceId);
+
+        if (performanceId == null) {
+            createFromPerformance(firebaseUid, new PerformanceResponse(
+                    firestorePerformanceId,
+                    request.artist(),
+                    request.billing(),
+                    request.city(),
+                    request.date(),
+                    request.genre(),
+                    request.showId(),
+                    request.showName(),
+                    request.subGenre(),
+                    request.tags() == null ? List.of() : request.tags(),
+                    request.venue()
+            ));
+            return;
+        }
+
+        UUID oldArtistId = queryUuid("""
+            SELECT artist_id AS id
+            FROM performances
+            WHERE id = ?
+            AND user_id = ?
+            """,
+            performanceId,
+            userId
+        );
+
+        UUID oldVenueId = queryUuid("""
+            SELECT venue_id AS id
+            FROM performances
+            WHERE id = ?
+            AND user_id = ?
+            """,
+            performanceId,
+            userId
+        );
+
+        jdbcTemplate.update("""
+            UPDATE performances
+            SET artist_id = ?,
+                show_id = ?,
+                venue_id = ?,
+                genre_id = ?,
+                sub_genre_id = ?,
+                billing = ?,
+                raw_date = ?,
+                date_sort_key = ?,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            AND user_id = ?
+            """,
+            artistId,
+            showId,
+            venueId,
+            genreId,
+            subGenreId,
+            request.billing(),
+            request.date(),
+            toSqlDate(request.date()),
+            performanceId,
+            userId
+        );
+
+        jdbcTemplate.update("""
+            DELETE FROM performance_tags
+            WHERE performance_id = ?
+            """,
+            performanceId
+        );
+
+        for (String tag : request.tags() == null ? List.<String>of() : request.tags()) {
+            UUID tagId = ensureTag(userId, tag);
+
+            jdbcTemplate.update("""
+                INSERT INTO performance_tags (performance_id, tag_id)
+                VALUES (?, ?)
+                ON CONFLICT DO NOTHING
+                """,
+                performanceId,
+                tagId
+            );
+        }
+
+        if (oldArtistId != null) {
+            upsertArtistStats(userId, oldArtistId);
+        }
+
+        if (artistId != null) {
+            upsertArtistStats(userId, artistId);
+        }
+
+        if (oldVenueId != null) {
+            upsertVenueStats(userId, oldVenueId);
+        }
+
+        if (venueId != null) {
+            upsertVenueStats(userId, venueId);
+        }
+
+        deleteOrphanArtist(userId, oldArtistId);
+        deleteOrphanVenue(userId, oldVenueId);
+    }
+
+    @Transactional
+    public void updateManyPerformances(
+            String firebaseUid,
+            List<PerformanceUpdateRequest> updates
+    ) {
+        if (updates == null || updates.isEmpty()) {
+            return;
+        }
+
+        for (PerformanceUpdateRequest update : updates) {
+            updatePerformance(firebaseUid, update.id(), update.performance());
+        }
+    }
+
+    @Transactional
+    public void deletePerformance(
+            String firebaseUid,
+            String firestorePerformanceId
+    ) {
+        UUID userId = ensureUser(firebaseUid);
+        UUID performanceId = findPerformanceIdByFirestoreId(userId, firestorePerformanceId);
+
+        if (performanceId == null) {
+            return;
+        }
+
+        UUID artistId = queryUuid("""
+            SELECT artist_id AS id
+            FROM performances
+            WHERE id = ?
+            AND user_id = ?
+            """,
+            performanceId,
+            userId
+        );
+
+        UUID venueId = queryUuid("""
+            SELECT venue_id AS id
+            FROM performances
+            WHERE id = ?
+            AND user_id = ?
+            """,
+            performanceId,
+            userId
+        );
+
+        UUID showId = queryUuid("""
+            SELECT show_id AS id
+            FROM performances
+            WHERE id = ?
+            AND user_id = ?
+            """,
+            performanceId,
+            userId
+        );
+
+        jdbcTemplate.update("""
+            DELETE FROM performances
+            WHERE id = ?
+            AND user_id = ?
+            """,
+            performanceId,
+            userId
+        );
+
+        if (artistId != null) {
+            upsertArtistStats(userId, artistId);
+        }
+
+        if (venueId != null) {
+            upsertVenueStats(userId, venueId);
+        }
+
+        deleteOrphanShow(userId, showId);
+        deleteOrphanArtist(userId, artistId);
+        deleteOrphanVenue(userId, venueId);
+    }
+
+    @Transactional
+    public void deleteManyPerformances(
+            String firebaseUid,
+            List<String> firestorePerformanceIds
+    ) {
+        if (firestorePerformanceIds == null || firestorePerformanceIds.isEmpty()) {
+            return;
+        }
+
+        for (String performanceId : firestorePerformanceIds) {
+            deletePerformance(firebaseUid, performanceId);
         }
     }
 
@@ -359,6 +580,130 @@ public class SqlPerformanceService {
             return LocalDate.of(year, month, day);
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    private UUID findPerformanceIdByFirestoreId(UUID userId, String firestorePerformanceId) {
+        return queryUuid("""
+            SELECT id
+            FROM performances
+            WHERE user_id = ?
+            AND firestore_id = ?
+            """,
+            userId,
+            firestorePerformanceId
+        );
+    }
+
+    private void deleteOrphanArtist(UUID userId, UUID artistId) {
+        if (artistId == null) return;
+
+        Integer count = jdbcTemplate.queryForObject("""
+            SELECT COUNT(*)
+            FROM performances
+            WHERE user_id = ?
+            AND artist_id = ?
+            """,
+            Integer.class,
+            userId,
+            artistId
+        );
+
+        if (count != null && count == 0) {
+            jdbcTemplate.update("""
+                DELETE FROM user_artist_stats
+                WHERE user_id = ?
+                AND artist_id = ?
+                """,
+                userId,
+                artistId
+            );
+
+            jdbcTemplate.update("""
+                DELETE FROM artists
+                WHERE user_id = ?
+                AND id = ?
+                """,
+                userId,
+                artistId
+            );
+        }
+    }
+
+    private void deleteOrphanVenue(UUID userId, UUID venueId) {
+        if (venueId == null) return;
+
+        Integer performanceCount = jdbcTemplate.queryForObject("""
+            SELECT COUNT(*)
+            FROM performances
+            WHERE user_id = ?
+            AND venue_id = ?
+            """,
+            Integer.class,
+            userId,
+            venueId
+        );
+
+        Integer showCount = jdbcTemplate.queryForObject("""
+            SELECT COUNT(*)
+            FROM shows
+            WHERE user_id = ?
+            AND venue_id = ?
+            """,
+            Integer.class,
+            userId,
+            venueId
+        );
+
+        if (
+                performanceCount != null &&
+                performanceCount == 0 &&
+                showCount != null &&
+                showCount == 0
+        ) {
+            jdbcTemplate.update("""
+                DELETE FROM user_venue_stats
+                WHERE user_id = ?
+                AND venue_id = ?
+                """,
+                userId,
+                venueId
+            );
+
+            jdbcTemplate.update("""
+                DELETE FROM venues
+                WHERE user_id = ?
+                AND id = ?
+                """,
+                userId,
+                venueId
+            );
+        }
+    }
+
+    private void deleteOrphanShow(UUID userId, UUID showId) {
+        if (showId == null) return;
+
+        Integer count = jdbcTemplate.queryForObject("""
+            SELECT COUNT(*)
+            FROM performances
+            WHERE user_id = ?
+            AND show_id = ?
+            """,
+            Integer.class,
+            userId,
+            showId
+        );
+
+        if (count != null && count == 0) {
+            jdbcTemplate.update("""
+                DELETE FROM shows
+                WHERE user_id = ?
+                AND id = ?
+                """,
+                userId,
+                showId
+            );
         }
     }
 }
