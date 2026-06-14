@@ -59,7 +59,6 @@ public class PerformanceService {
 	) throws Exception {
 		List<PerformanceResponse> created =
 				performanceRepository.insertMany(uid, requests);
-
 		try {
 			sqlPerformanceService.createManyFromPerformances(uid, created);
 		} catch (Exception e) {
@@ -70,21 +69,64 @@ public class PerformanceService {
 		return created;
 	}
 
-    public void updatePerformanceForUser(String uid, String performanceId, PerformanceRequest request) throws Exception {
-        performanceRepository.update(uid, performanceId, request);
-    }
+    public void updatePerformanceForUser(
+			String uid,
+			String performanceId,
+			PerformanceRequest request
+	) throws Exception {
+		performanceRepository.update(uid, performanceId, request);
 
-    public void deletePerformanceForUser(String uid, String performanceId) throws Exception {
-        performanceRepository.delete(uid, performanceId);
-    }
+		try {
+			sqlPerformanceService.updatePerformance(uid, performanceId, request);
+		} catch (Exception e) {
+			System.err.println("Postgres dual-write failed for performance update " + performanceId);
+			e.printStackTrace();
+		}
+	}
 
-    public List<PerformanceResponse> updatePerformancesForUser(String uid, List<PerformanceUpdateRequest> updates) throws Exception {
-        return performanceRepository.updateMany(uid, updates);
-    }
+	public void deletePerformanceForUser(
+			String uid,
+			String performanceId
+	) throws Exception {
+		performanceRepository.delete(uid, performanceId);
 
-    public void deletePerformancesForUser(String uid, List<String> performanceIds) throws Exception {
-        performanceRepository.deleteMany(uid, performanceIds);
-    }
+		try {
+			sqlPerformanceService.deletePerformance(uid, performanceId);
+		} catch (Exception e) {
+			System.err.println("Postgres dual-write failed for performance delete " + performanceId);
+			e.printStackTrace();
+		}
+	}
+
+	public List<PerformanceResponse> updatePerformancesForUser(
+			String uid,
+			List<PerformanceUpdateRequest> updates
+	) throws Exception {
+		List<PerformanceResponse> updated = performanceRepository.updateMany(uid, updates);
+
+		try {
+			sqlPerformanceService.updateManyPerformances(uid, updates);
+		} catch (Exception e) {
+			System.err.println("Postgres dual-write failed for batch performance update");
+			e.printStackTrace();
+		}
+
+		return updated;
+	}
+
+	public void deletePerformancesForUser(
+			String uid,
+			List<String> performanceIds
+	) throws Exception {
+		performanceRepository.deleteMany(uid, performanceIds);
+
+		try {
+			sqlPerformanceService.deleteManyPerformances(uid, performanceIds);
+		} catch (Exception e) {
+			System.err.println("Postgres dual-write failed for batch performance delete");
+			e.printStackTrace();
+		}
+	}
 
     public ArtistGenreSyncResponse syncGenresByArtist(
             String uid,
