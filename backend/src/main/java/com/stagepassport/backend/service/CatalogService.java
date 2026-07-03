@@ -28,10 +28,14 @@ public class CatalogService {
 
     private final CatalogRepository catalogRepository;
     private final PerformanceRepository performanceRepository;
+    private final SqlCatalogService sqlCatalogService;
+    private final SqlPerformanceService sqlPerformanceService;
 
-    public CatalogService(CatalogRepository catalogRepository, PerformanceRepository performanceRepository) {
+    public CatalogService(CatalogRepository catalogRepository, PerformanceRepository performanceRepository, SqlCatalogService sqlCatalogService, SqlPerformanceService sqlPerformanceService) {
         this.catalogRepository = catalogRepository;
         this.performanceRepository = performanceRepository;
+        this.sqlCatalogService = sqlCatalogService;
+        this.sqlPerformanceService = sqlPerformanceService;
     }
 
     public CatalogResponse getCatalogForUser(String uid) throws Exception {
@@ -39,47 +43,136 @@ public class CatalogService {
     }
 
     public BillingOptionResponse createBilling(String uid, String name) throws Exception {
-        return catalogRepository.insertBilling(uid, name);
+        BillingOptionResponse created = catalogRepository.insertBilling(uid, name);
+
+        try {
+            sqlCatalogService.createBilling(uid, name);
+        } catch (Exception e) {
+            System.err.println("Postgres dual-write failed for billing create " + name);
+            e.printStackTrace();
+        }
+
+        return created;
     }
 
     public TagOptionResponse createTag(String uid, String name) throws Exception {
-        return catalogRepository.insertTag(uid, name);
+        TagOptionResponse created = catalogRepository.insertTag(uid, name);
+
+        try {
+            sqlCatalogService.createTag(uid, name);
+        } catch (Exception e) {
+            System.err.println("Postgres dual-write failed for tag create " + name);
+            e.printStackTrace();
+        }
+
+        return created;
     }
 
     public GenreOptionResponse createGenre(String uid, String name) throws Exception {
-        return catalogRepository.insertGenre(uid, name);
+        GenreOptionResponse created = catalogRepository.insertGenre(uid, name);
+
+        try {
+            sqlCatalogService.createGenre(uid, name);
+        } catch (Exception e) {
+            System.err.println("Postgres dual-write failed for genre create " + name);
+            e.printStackTrace();
+        }
+
+        return created;
     }
 
     public VenueOptionResponse createVenue(String uid, VenueRequest request) throws Exception {
-        return catalogRepository.insertVenue(uid, request);
+        VenueOptionResponse created = catalogRepository.insertVenue(uid, request);
+
+        try {
+            sqlCatalogService.createVenue(uid, request);
+        } catch (Exception e) {
+            System.err.println("Postgres dual-write failed for venue create " + request.venueName());
+            e.printStackTrace();
+        }
+
+        return created;
     }
 
     public SubGenreOptionResponse createSubGenre(String uid, SubGenreRequest request) throws Exception {
-        return catalogRepository.insertSubGenre(uid, request);
+        SubGenreOptionResponse created = catalogRepository.insertSubGenre(uid, request);
+
+        try {
+            sqlCatalogService.createSubGenre(uid, request);
+        } catch (Exception e) {
+            System.err.println("Postgres dual-write failed for subgenre create " + request.name());
+            e.printStackTrace();
+        }
+
+        return created;
     }
 
     public CatalogResponse syncCatalogForUser(String uid, List<CatalogSyncRowRequest> rows) throws Exception {
-        return catalogRepository.syncCatalog(uid, rows);
+        CatalogResponse catalog = catalogRepository.syncCatalog(uid, rows);
+
+        try {
+            sqlCatalogService.syncCatalog(uid, rows);
+        } catch (Exception e) {
+            System.err.println("Postgres dual-write failed for catalog sync");
+            e.printStackTrace();
+        }
+
+        return catalog;
     }
 
     public void deleteVenue(String uid, String id) throws Exception {
         catalogRepository.deleteVenue(uid, id);
+
+        try {
+            sqlCatalogService.deleteVenue(uid, id);
+        } catch (Exception e) {
+            System.err.println("Postgres dual-write failed for venue delete " + id);
+            e.printStackTrace();
+        }
     }
 
     public void deleteBilling(String uid, String id) throws Exception {
         catalogRepository.deleteBilling(uid, id);
+
+        try {
+            sqlCatalogService.deleteBilling(uid, id);
+        } catch (Exception e) {
+            System.err.println("Postgres dual-write failed for billing delete " + id);
+            e.printStackTrace();
+        }
     }
 
     public void deleteTag(String uid, String id) throws Exception {
         catalogRepository.deleteTag(uid, id);
+
+        try {
+            sqlCatalogService.deleteTag(uid, id);
+        } catch (Exception e) {
+            System.err.println("Postgres dual-write failed for tag delete " + id);
+            e.printStackTrace();
+        }
     }
 
     public void deleteGenre(String uid, String id) throws Exception {
         catalogRepository.deleteGenre(uid, id);
+
+        try {
+            sqlCatalogService.deleteGenre(uid, id);
+        } catch (Exception e) {
+            System.err.println("Postgres dual-write failed for genre delete " + id);
+            e.printStackTrace();
+        }
     }
 
     public void deleteSubGenre(String uid, String id) throws Exception {
         catalogRepository.deleteSubGenre(uid, id);
+
+        try {
+            sqlCatalogService.deleteSubGenre(uid, id);
+        } catch (Exception e) {
+            System.err.println("Postgres dual-write failed for subgenre delete " + id);
+            e.printStackTrace();
+        }
     }
 
     public CatalogReplaceResponse replaceCatalogValue(String uid, CatalogReplaceRequest request) throws Exception {
@@ -107,6 +200,12 @@ public class CatalogService {
         }
 
         List<PerformanceResponse> updatedPerformances = performanceRepository.updateMany(uid, updates);
+        try {
+            sqlPerformanceService.updateManyPerformances(uid, updates);
+        } catch (Exception e) {
+            System.err.println("Postgres dual-write failed for catalog replace performance updates");
+            e.printStackTrace();
+        }
         CatalogResponse catalog = catalogRepository.syncCatalog(uid, syncRows);
         return new CatalogReplaceResponse(updatedPerformances, catalog);
     }
