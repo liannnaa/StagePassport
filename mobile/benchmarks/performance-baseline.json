@@ -1,0 +1,39 @@
+{
+  "updatedAt": "2026-07-03T02:16:36.352Z",
+  "node": "v26.0.0",
+  "platform": "darwin/arm64",
+  "results": [
+    {
+      "name": "search-city-query",
+      "description": "Search filter across performance fields",
+      "unit": "performances",
+      "medianMs": 1.274,
+      "p95Ms": 1.425,
+      "throughputPerSecond": 1168913
+    },
+    {
+      "name": "sort-newest",
+      "description": "Sort performances by newest date",
+      "unit": "performances",
+      "medianMs": 66.68,
+      "p95Ms": 67.042,
+      "throughputPerSecond": 179964
+    },
+    {
+      "name": "group-by-show",
+      "description": "Group performances by show",
+      "unit": "performances",
+      "medianMs": 22.054,
+      "p95Ms": 22.292,
+      "throughputPerSecond": 136028
+    },
+    {
+      "name": "group-by-artist",
+      "description": "Group performances by artist",
+      "unit": "performances",
+      "medianMs": 9.387,
+      "p95Ms": 9.509,
+      "throughputPerSecond": 332818
+    }
+  ]
+}

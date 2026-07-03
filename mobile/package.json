@@ -8,7 +8,9 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "test": "jest",
-    "test:watch": "jest --watch"
+    "test:watch": "jest --watch",
+    "bench:performance": "tsx benchmarks/performanceBenchmarks.ts",
+    "bench:performance:update": "tsx benchmarks/performanceBenchmarks.ts --update-baseline"
   },
   "jest": {
     "preset": "jest-expo"
