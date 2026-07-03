@@ -20,4 +20,4 @@ Positive `vs baseline` percentages mean the current code is faster than the save
 - Grouping performances by show
 - Grouping performances by artist
 
-The benchmark does not need old source code. It compares the current implementation against the last committed baseline snapshot in `performance-baseline.json`.
+The default baseline was captured from the `v1.0.0` branch. The benchmark compares the current implementation against the last committed baseline snapshot in `performance-baseline.json`.

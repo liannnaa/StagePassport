@@ -28,6 +28,7 @@ type BaselineFile = {
   updatedAt: string;
   node: string;
   platform: string;
+  source?: string;
   results: BenchmarkResult[];
 };
 
@@ -140,6 +141,9 @@ function improvementPercent(currentMs: number, baselineMs: number): number {
 
 function printResults(results: BenchmarkResult[], baseline?: BaselineFile): void {
   console.log(`Performance benchmarks (${DATASET_SIZE.toLocaleString()} generated performances)`);
+  if (baseline?.source) {
+    console.log(`Baseline: ${baseline.source}`);
+  }
   console.log('');
   console.log('| Benchmark | Median | p95 | Throughput | vs baseline |');
   console.log('| --- | ---: | ---: | ---: | ---: |');
