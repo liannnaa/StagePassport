@@ -5,7 +5,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -17,10 +20,26 @@ public class SqlCatalogService {
         this.jdbcTemplate = jdbcTemplate;
     }
 
+    public CatalogResponse findByUserId(String firebaseUid) {
+        UUID userId = findUser(firebaseUid);
+
+        if (userId == null) {
+            return emptyCatalog();
+        }
+
+        return new CatalogResponse(
+                loadVenues(userId),
+                loadBillings(userId),
+                loadTags(userId),
+                loadGenres(userId),
+                loadSubGenres(userId)
+        );
+    }
+
     @Transactional
     public void createBilling(String firebaseUid, String name) {
-        // Billing is currently stored directly on performances, not normalized.
-        // No-op for now unless you add a billings table later.
+        UUID userId = ensureUser(firebaseUid);
+        ensureBilling(userId, name);
     }
 
     @Transactional
@@ -84,7 +103,9 @@ public class SqlCatalogService {
                 }
             }
 
-            // Billing remains no-op unless you create a billings table.
+            if (!isBlank(row.billing())) {
+                ensureBilling(userId, row.billing());
+            }
         }
     }
 
@@ -264,14 +285,37 @@ public class SqlCatalogService {
 
     @Transactional
     public void deleteBilling(String firebaseUid, String normalizedName) {
-        // Billing is stored directly on performances in SQL, so deleting a
-        // Firestore billing catalog option should not alter performance history.
+        UUID userId = ensureUser(firebaseUid);
+        String normalized = normalize(normalizedName);
+
+        if (normalized.isBlank()) return;
+
+        if (isReferenced("""
+            SELECT COUNT(*)
+            FROM performances
+            WHERE user_id = ?
+            AND billing IS NOT NULL
+            AND trim(billing) <> ''
+            AND trim(both '-' from regexp_replace(lower(trim(billing)), '[^a-z0-9]+', '-', 'g')) = ?
+            """,
+            userId,
+            normalized
+        )) {
+            return;
+        }
+
+        jdbcTemplate.update("""
+            DELETE FROM billings
+            WHERE user_id = ?
+            AND normalized_name = ?
+            """,
+            userId,
+            normalized
+        );
     }
 
     private UUID ensureUser(String firebaseUid) {
-        UUID existing = queryUuid("""
-            SELECT id FROM app_users WHERE firebase_uid = ?
-            """, firebaseUid);
+        UUID existing = findUser(firebaseUid);
 
         if (existing != null) return existing;
 
@@ -291,6 +335,145 @@ public class SqlCatalogService {
             """, firebaseUid);
 
         return saved != null ? saved : id;
+    }
+
+    private UUID findUser(String firebaseUid) {
+        return queryUuid("""
+            SELECT id FROM app_users WHERE firebase_uid = ?
+            """, firebaseUid);
+    }
+
+    private List<VenueOptionResponse> loadVenues(UUID userId) {
+        return jdbcTemplate.query("""
+            SELECT
+                normalized_key AS id,
+                name AS venue_name,
+                city,
+                normalized_key
+            FROM venues
+            WHERE user_id = ?
+            ORDER BY lower(name), lower(city)
+            """,
+            (rs, rowNum) -> new VenueOptionResponse(
+                    rs.getString("id"),
+                    safeString(rs.getString("venue_name")),
+                    safeString(rs.getString("city")),
+                    safeString(rs.getString("normalized_key"))
+            ),
+            userId
+        );
+    }
+
+    private List<BillingOptionResponse> loadBillings(UUID userId) {
+        Map<String, BillingOptionResponse> billingsById = new LinkedHashMap<>();
+
+        jdbcTemplate.query("""
+            SELECT
+                normalized_name AS id,
+                name,
+                normalized_name
+            FROM billings
+            WHERE user_id = ?
+            ORDER BY lower(name)
+            """,
+            (rs, rowNum) -> new BillingOptionResponse(
+                    rs.getString("id"),
+                    safeString(rs.getString("name")),
+                    safeString(rs.getString("normalized_name"))
+            ),
+            userId
+        ).forEach(billing -> billingsById.put(billing.id(), billing));
+
+        jdbcTemplate.query("""
+            SELECT DISTINCT billing
+            FROM performances
+            WHERE user_id = ?
+            AND billing IS NOT NULL
+            AND trim(billing) <> ''
+            ORDER BY billing
+            """,
+            (rs, rowNum) -> safeString(rs.getString("billing")),
+            userId
+        ).forEach(name -> {
+            String normalized = normalize(name);
+
+            if (!normalized.isBlank()) {
+                billingsById.putIfAbsent(
+                        normalized,
+                        new BillingOptionResponse(normalized, name.trim(), normalized)
+                );
+            }
+        });
+
+        return billingsById.values()
+                .stream()
+                .sorted(Comparator.comparing(billing -> billing.name().toLowerCase()))
+                .toList();
+    }
+
+    private List<TagOptionResponse> loadTags(UUID userId) {
+        return jdbcTemplate.query("""
+            SELECT
+                normalized_name AS id,
+                name,
+                normalized_name
+            FROM tags
+            WHERE user_id = ?
+            ORDER BY lower(name)
+            """,
+            (rs, rowNum) -> new TagOptionResponse(
+                    rs.getString("id"),
+                    safeString(rs.getString("name")),
+                    safeString(rs.getString("normalized_name"))
+            ),
+            userId
+        );
+    }
+
+    private List<GenreOptionResponse> loadGenres(UUID userId) {
+        return jdbcTemplate.query("""
+            SELECT
+                normalized_name AS id,
+                name,
+                normalized_name
+            FROM genres
+            WHERE user_id = ?
+            AND parent_genre_id IS NULL
+            ORDER BY lower(name)
+            """,
+            (rs, rowNum) -> new GenreOptionResponse(
+                    rs.getString("id"),
+                    safeString(rs.getString("name")),
+                    safeString(rs.getString("normalized_name"))
+            ),
+            userId
+        );
+    }
+
+    private List<SubGenreOptionResponse> loadSubGenres(UUID userId) {
+        return jdbcTemplate.query("""
+            SELECT
+                parent.normalized_name AS genre_id,
+                child.name AS name,
+                parent.normalized_name || '-' || child.normalized_name AS normalized_key
+            FROM genres child
+            JOIN genres parent
+              ON parent.id = child.parent_genre_id
+            WHERE child.user_id = ?
+            ORDER BY lower(child.name), lower(parent.name)
+            """,
+            (rs, rowNum) -> {
+                String normalizedKey = safeString(rs.getString("normalized_key"));
+
+                return new SubGenreOptionResponse(
+                        normalizedKey,
+                        safeString(rs.getString("genre_id")),
+                        safeString(rs.getString("name")),
+                        normalizedKey
+                );
+            },
+            userId
+        );
     }
 
     private UUID ensureVenue(UUID userId, String venueName, String city) {
@@ -322,6 +505,35 @@ public class SqlCatalogService {
             """,
             userId,
             normalizedKey
+        );
+    }
+
+    private UUID ensureBilling(UUID userId, String name) {
+        if (isBlank(name)) return null;
+
+        String normalized = normalize(name);
+        UUID id = UUID.randomUUID();
+
+        jdbcTemplate.update("""
+            INSERT INTO billings (id, user_id, name, normalized_name)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT (user_id, normalized_name) DO UPDATE
+            SET name = EXCLUDED.name,
+                updated_at = CURRENT_TIMESTAMP
+            """,
+            id,
+            userId,
+            clean(name),
+            normalized
+        );
+
+        return queryUuid("""
+            SELECT id FROM billings
+            WHERE user_id = ?
+            AND normalized_name = ?
+            """,
+            userId,
+            normalized
         );
     }
 
@@ -459,5 +671,19 @@ public class SqlCatalogService {
 
     private boolean isBlank(String value) {
         return value == null || value.trim().isEmpty();
+    }
+
+    private CatalogResponse emptyCatalog() {
+        return new CatalogResponse(
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of()
+        );
+    }
+
+    private String safeString(String value) {
+        return value == null ? "" : value;
     }
 }

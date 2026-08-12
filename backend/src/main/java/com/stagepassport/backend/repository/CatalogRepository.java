@@ -268,21 +268,31 @@ public class CatalogRepository {
 
     public CatalogResponse syncCatalog(String uid, List<CatalogSyncRowRequest> rows) throws Exception {
         if (rows == null || rows.isEmpty()) {
-                return findByUserId(uid);
+            return findByUserId(uid);
+        }
+
+        syncCatalogDocuments(uid, rows);
+
+        return findByUserId(uid);
+    }
+
+    public void syncCatalogDocuments(String uid, List<CatalogSyncRowRequest> rows) throws Exception {
+        if (rows == null || rows.isEmpty()) {
+            return;
         }
 
         for (CatalogSyncRowRequest row : rows) {
-                if (hasText(row.venue()) && hasText(row.city())) {
+            if (hasText(row.venue()) && hasText(row.city())) {
                 insertVenue(uid, new VenueRequest(row.venue(), row.city()));
-                }
+            }
 
-                GenreOptionResponse genre = null;
+            GenreOptionResponse genre = null;
 
-                if (hasText(row.genre())) {
+            if (hasText(row.genre())) {
                 genre = insertGenre(uid, row.genre());
-                }
+            }
 
-                if (genre != null && hasText(row.subGenre())) {
+            if (genre != null && hasText(row.subGenre())) {
                 insertSubGenre(
                         uid,
                         new SubGenreRequest(
@@ -291,25 +301,23 @@ public class CatalogRepository {
                                 row.subGenre()
                         )
                 );
-                }
+            }
 
-                if (hasText(row.billing())) {
+            if (hasText(row.billing())) {
                 insertBilling(uid, row.billing());
-                }
+            }
 
-                if (row.tags() != null) {
+            if (row.tags() != null) {
                 for (String tag : row.tags()) {
-                        if (hasText(tag)) {
+                    if (hasText(tag)) {
                         insertTag(uid, tag);
-                        }
+                    }
                 }
-                }
+            }
         }
+    }
 
-        return findByUserId(uid);
-        }
-
-        private boolean hasText(String value) {
+    private boolean hasText(String value) {
         return value != null && !value.trim().isEmpty();
     }
 

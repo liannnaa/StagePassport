@@ -9,7 +9,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Date;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
@@ -20,6 +24,114 @@ public class SqlPerformanceService {
 
     public SqlPerformanceService(JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
+    }
+
+    public List<PerformanceResponse> findByUserId(String firebaseUid) {
+        UUID userId = findUser(firebaseUid);
+
+        if (userId == null) {
+            return List.of();
+        }
+
+        return jdbcTemplate.query("""
+            SELECT
+                COALESCE(p.firestore_id, p.id::text) AS id,
+                COALESCE(a.name, '') AS artist,
+                COALESCE(p.billing, '') AS billing,
+                COALESCE(v.city, s.city, '') AS city,
+                COALESCE(p.raw_date, '') AS date,
+                COALESCE(g.name, '') AS genre,
+                COALESCE(s.show_id, '') AS show_id,
+                COALESCE(s.show_name, '') AS show_name,
+                COALESCE(sg.name, '') AS sub_genre,
+                COALESCE(v.name, '') AS venue,
+                ARRAY(
+                    SELECT t.name
+                    FROM performance_tags pt
+                    JOIN tags t
+                      ON t.id = pt.tag_id
+                    WHERE pt.performance_id = p.id
+                    ORDER BY t.name
+                ) AS tags
+            FROM performances p
+            JOIN artists a
+              ON a.id = p.artist_id
+            JOIN shows s
+              ON s.id = p.show_id
+            LEFT JOIN venues v
+              ON v.id = p.venue_id
+            LEFT JOIN genres g
+              ON g.id = p.genre_id
+            LEFT JOIN genres sg
+              ON sg.id = p.sub_genre_id
+            WHERE p.user_id = ?
+            ORDER BY p.date_sort_key DESC NULLS LAST,
+                     p.raw_date DESC NULLS LAST,
+                     p.created_at DESC
+            """,
+            this::mapPerformance,
+            userId
+        );
+    }
+
+    public List<PerformanceResponse> findByIds(
+            String firebaseUid,
+            List<String> performanceIds
+    ) {
+        if (performanceIds == null || performanceIds.isEmpty()) {
+            return List.of();
+        }
+
+        UUID userId = findUser(firebaseUid);
+
+        if (userId == null) {
+            return List.of();
+        }
+
+        List<PerformanceResponse> performances = new ArrayList<>();
+
+        for (String performanceId : performanceIds) {
+            performances.addAll(jdbcTemplate.query("""
+                SELECT
+                    COALESCE(p.firestore_id, p.id::text) AS id,
+                    COALESCE(a.name, '') AS artist,
+                    COALESCE(p.billing, '') AS billing,
+                    COALESCE(v.city, s.city, '') AS city,
+                    COALESCE(p.raw_date, '') AS date,
+                    COALESCE(g.name, '') AS genre,
+                    COALESCE(s.show_id, '') AS show_id,
+                    COALESCE(s.show_name, '') AS show_name,
+                    COALESCE(sg.name, '') AS sub_genre,
+                    COALESCE(v.name, '') AS venue,
+                    ARRAY(
+                        SELECT t.name
+                        FROM performance_tags pt
+                        JOIN tags t
+                          ON t.id = pt.tag_id
+                        WHERE pt.performance_id = p.id
+                        ORDER BY t.name
+                    ) AS tags
+                FROM performances p
+                JOIN artists a
+                  ON a.id = p.artist_id
+                JOIN shows s
+                  ON s.id = p.show_id
+                LEFT JOIN venues v
+                  ON v.id = p.venue_id
+                LEFT JOIN genres g
+                  ON g.id = p.genre_id
+                LEFT JOIN genres sg
+                  ON sg.id = p.sub_genre_id
+                WHERE p.user_id = ?
+                AND COALESCE(p.firestore_id, p.id::text) = ?
+                """,
+                this::mapPerformance,
+                userId,
+                performanceId
+            ));
+        }
+
+        return performances;
     }
 
     @Transactional
@@ -226,17 +338,22 @@ public class SqlPerformanceService {
     }
 
     @Transactional
-    public void updateManyPerformances(
+    public List<PerformanceResponse> updateManyPerformances(
             String firebaseUid,
             List<PerformanceUpdateRequest> updates
     ) {
         if (updates == null || updates.isEmpty()) {
-            return;
+            return List.of();
         }
+
+        List<String> performanceIds = new ArrayList<>();
 
         for (PerformanceUpdateRequest update : updates) {
             updatePerformance(firebaseUid, update.id(), update.performance());
+            performanceIds.add(update.id());
         }
+
+        return findByIds(firebaseUid, performanceIds);
     }
 
     @Transactional
@@ -318,7 +435,7 @@ public class SqlPerformanceService {
     }
 
     @Transactional
-    public void updateGenresByArtist(
+    public List<PerformanceResponse> updateGenresByArtist(
             String firebaseUid,
             String artistName,
             String genre,
@@ -328,7 +445,7 @@ public class SqlPerformanceService {
         String normalizedArtistName = normalize(artistName);
 
         if (normalizedArtistName.isBlank()) {
-            return;
+            return List.of();
         }
 
         UUID artistId = queryUuid("""
@@ -342,11 +459,30 @@ public class SqlPerformanceService {
         );
 
         if (artistId == null) {
-            return;
+            return List.of();
         }
 
         UUID genreId = ensureGenre(userId, genre, null);
         UUID subGenreId = ensureGenre(userId, subGenre, genreId);
+        List<String> changedPerformanceIds = jdbcTemplate.query("""
+            SELECT COALESCE(firestore_id, id::text) AS id
+            FROM performances
+            WHERE user_id = ?
+            AND artist_id = ?
+            AND (
+                genre_id IS DISTINCT FROM ?::uuid
+                OR sub_genre_id IS DISTINCT FROM ?::uuid
+            )
+            ORDER BY date_sort_key DESC NULLS LAST,
+                     raw_date DESC NULLS LAST,
+                     created_at DESC
+            """,
+            (rs, rowNum) -> rs.getString("id"),
+            userId,
+            artistId,
+            genreId,
+            subGenreId
+        );
 
         jdbcTemplate.update("""
             UPDATE performances
@@ -361,12 +497,12 @@ public class SqlPerformanceService {
             userId,
             artistId
         );
+
+        return findByIds(firebaseUid, changedPerformanceIds);
     }
 
     private UUID ensureUser(String firebaseUid) {
-        UUID existing = queryUuid("""
-            SELECT id FROM app_users WHERE firebase_uid = ?
-            """, firebaseUid);
+        UUID existing = findUser(firebaseUid);
 
         if (existing != null) return existing;
 
@@ -383,6 +519,12 @@ public class SqlPerformanceService {
 
         UUID saved = queryUuid("SELECT id FROM app_users WHERE firebase_uid = ?", firebaseUid);
         return saved != null ? saved : id;
+    }
+
+    private UUID findUser(String firebaseUid) {
+        return queryUuid("""
+            SELECT id FROM app_users WHERE firebase_uid = ?
+            """, firebaseUid);
     }
 
     private UUID ensureArtist(UUID userId, String name) {
@@ -589,6 +731,42 @@ public class SqlPerformanceService {
                 : null,
             args
         );
+    }
+
+    private PerformanceResponse mapPerformance(ResultSet rs, int rowNum) throws SQLException {
+        return new PerformanceResponse(
+                safeString(rs.getString("id")),
+                safeString(rs.getString("artist")),
+                safeString(rs.getString("billing")),
+                safeString(rs.getString("city")),
+                safeString(rs.getString("date")),
+                safeString(rs.getString("genre")),
+                safeString(rs.getString("show_id")),
+                safeString(rs.getString("show_name")),
+                safeString(rs.getString("sub_genre")),
+                readTags(rs),
+                safeString(rs.getString("venue"))
+        );
+    }
+
+    private List<String> readTags(ResultSet rs) throws SQLException {
+        java.sql.Array tagsArray = rs.getArray("tags");
+
+        if (tagsArray == null) {
+            return List.of();
+        }
+
+        Object value = tagsArray.getArray();
+
+        if (value instanceof String[] tags) {
+            return Arrays.asList(tags);
+        }
+
+        return List.of();
+    }
+
+    private String safeString(String value) {
+        return value == null ? "" : value;
     }
 
     private String normalize(String value) {

@@ -37,7 +37,7 @@ public class PerformanceService {
     }
 
     public List<PerformanceResponse> getPerformancesForUser(String uid) throws Exception {
-        return performanceRepository.findByUserId(uid);
+        return sqlPerformanceService.findByUserId(uid);
     }
 
     public PerformanceResponse createPerformanceForUser(
@@ -45,15 +45,9 @@ public class PerformanceService {
         PerformanceRequest request
 	) throws Exception {
 		PerformanceResponse created = performanceRepository.insert(uid, request);
+        sqlPerformanceService.createFromPerformance(uid, created);
 
-		try {
-				sqlPerformanceService.createFromPerformance(uid, created);
-		} catch (Exception e) {
-				System.err.println("Postgres dual-write failed for performance " + created.id());
-				e.printStackTrace();
-		}
-
-		return created;
+		return findRequiredSqlPerformances(uid, List.of(created.id())).get(0);
 	}
 
     public List<PerformanceResponse> createPerformancesForUser(
@@ -62,14 +56,9 @@ public class PerformanceService {
 	) throws Exception {
 		List<PerformanceResponse> created =
 				performanceRepository.insertMany(uid, requests);
-		try {
-			sqlPerformanceService.createManyFromPerformances(uid, created);
-		} catch (Exception e) {
-			System.err.println("Postgres dual-write failed for batch performance create");
-			e.printStackTrace();
-		}
+		sqlPerformanceService.createManyFromPerformances(uid, created);
 
-		return created;
+		return findRequiredSqlPerformances(uid, performanceIds(created));
 	}
 
     public void updatePerformanceForUser(
@@ -78,13 +67,7 @@ public class PerformanceService {
 			PerformanceRequest request
 	) throws Exception {
 		performanceRepository.update(uid, performanceId, request);
-
-		try {
-			sqlPerformanceService.updatePerformance(uid, performanceId, request);
-		} catch (Exception e) {
-			System.err.println("Postgres dual-write failed for performance update " + performanceId);
-			e.printStackTrace();
-		}
+		sqlPerformanceService.updatePerformance(uid, performanceId, request);
 	}
 
 	public void deletePerformanceForUser(
@@ -92,29 +75,15 @@ public class PerformanceService {
 			String performanceId
 	) throws Exception {
 		performanceRepository.delete(uid, performanceId);
-
-		try {
-			sqlPerformanceService.deletePerformance(uid, performanceId);
-		} catch (Exception e) {
-			System.err.println("Postgres dual-write failed for performance delete " + performanceId);
-			e.printStackTrace();
-		}
+		sqlPerformanceService.deletePerformance(uid, performanceId);
 	}
 
 	public List<PerformanceResponse> updatePerformancesForUser(
 			String uid,
 			List<PerformanceUpdateRequest> updates
 	) throws Exception {
-		List<PerformanceResponse> updated = performanceRepository.updateMany(uid, updates);
-
-		try {
-			sqlPerformanceService.updateManyPerformances(uid, updates);
-		} catch (Exception e) {
-			System.err.println("Postgres dual-write failed for batch performance update");
-			e.printStackTrace();
-		}
-
-		return updated;
+		performanceRepository.updateMany(uid, updates);
+		return sqlPerformanceService.updateManyPerformances(uid, updates);
 	}
 
 	public void deletePerformancesForUser(
@@ -122,13 +91,7 @@ public class PerformanceService {
 			List<String> performanceIds
 	) throws Exception {
 		performanceRepository.deleteMany(uid, performanceIds);
-
-		try {
-			sqlPerformanceService.deleteManyPerformances(uid, performanceIds);
-		} catch (Exception e) {
-			System.err.println("Postgres dual-write failed for batch performance delete");
-			e.printStackTrace();
-		}
+		sqlPerformanceService.deleteManyPerformances(uid, performanceIds);
 	}
 
     public ArtistGenreSyncResponse syncGenresByArtist(
@@ -138,15 +101,14 @@ public class PerformanceService {
         String genre = request.genre() == null ? "" : request.genre().trim();
         String subGenre = request.subGenre() == null ? "" : request.subGenre().trim();
 
-        List<PerformanceResponse> updatedPerformances =
-                performanceRepository.updateGenresByArtist(
-                        uid,
-                        request.artistName(),
-                        genre,
-                        subGenre
-                );
+        performanceRepository.updateGenresByArtist(
+                uid,
+                request.artistName(),
+                genre,
+                subGenre
+        );
 
-        CatalogResponse catalog = catalogRepository.syncCatalog(
+        catalogRepository.syncCatalogDocuments(
                 uid,
                 List.of(new CatalogSyncRowRequest(
                         "",
@@ -158,28 +120,25 @@ public class PerformanceService {
                 ))
         );
 
-        try {
-            sqlPerformanceService.updateGenresByArtist(
-                    uid,
-                    request.artistName(),
-                    genre,
-                    subGenre
-            );
-            sqlCatalogService.syncCatalog(
-                    uid,
-                    List.of(new CatalogSyncRowRequest(
-                            "",
-                            "",
-                            genre,
-                            subGenre,
-                            "",
-                            List.of()
-                    ))
-            );
-        } catch (Exception e) {
-            System.err.println("Postgres dual-write failed for artist genre sync " + request.artistName());
-            e.printStackTrace();
-        }
+        List<PerformanceResponse> updatedPerformances =
+                sqlPerformanceService.updateGenresByArtist(
+                        uid,
+                        request.artistName(),
+                        genre,
+                        subGenre
+                );
+        sqlCatalogService.syncCatalog(
+                uid,
+                List.of(new CatalogSyncRowRequest(
+                        "",
+                        "",
+                        genre,
+                        subGenre,
+                        "",
+                        List.of()
+                ))
+        );
+        CatalogResponse catalog = sqlCatalogService.findByUserId(uid);
 
         return new ArtistGenreSyncResponse(updatedPerformances, catalog);
     }
@@ -190,38 +149,29 @@ public class PerformanceService {
 	) throws Exception {
 		List<PerformanceResponse> created =
 				performanceRepository.insertMany(uid, request.performances());
-
-		try {
-			sqlPerformanceService.createManyFromPerformances(uid, created);
-		} catch (Exception e) {
-			System.err.println("Postgres dual-write failed for full batch performance create");
-			e.printStackTrace();
-		}
+		sqlPerformanceService.createManyFromPerformances(uid, created);
+        List<PerformanceResponse> createdFromSql =
+                findRequiredSqlPerformances(uid, performanceIds(created));
 
 		List<PerformanceResponse> updated = new ArrayList<>();
 
 		if (request.syncArtistGenres()) {
 			for (PerformanceRequest performance : request.performances()) {
-				updated.addAll(
-						performanceRepository.updateGenresByArtist(
-								uid,
-								performance.artist(),
-								performance.genre(),
-								performance.subGenre()
-						)
-				);
+                performanceRepository.updateGenresByArtist(
+                        uid,
+                        performance.artist(),
+                        performance.genre(),
+                        performance.subGenre()
+                );
 
-				try {
-					sqlPerformanceService.updateGenresByArtist(
-							uid,
-							performance.artist(),
-							performance.genre(),
-							performance.subGenre()
-					);
-				} catch (Exception e) {
-					System.err.println("Postgres dual-write failed for full batch artist genre sync " + performance.artist());
-					e.printStackTrace();
-				}
+                updated.addAll(
+                        sqlPerformanceService.updateGenresByArtist(
+                                uid,
+                                performance.artist(),
+                                performance.genre(),
+                                performance.subGenre()
+                        )
+                );
 			}
 		}
 
@@ -237,20 +187,42 @@ public class PerformanceService {
 				))
 				.toList();
 
-		CatalogResponse catalog =
-				catalogRepository.syncCatalog(uid, catalogRows);
-
-		try {
-			sqlCatalogService.syncCatalog(uid, catalogRows);
-		} catch (Exception e) {
-			System.err.println("Postgres dual-write failed for full batch catalog sync");
-			e.printStackTrace();
-		}
+		catalogRepository.syncCatalogDocuments(uid, catalogRows);
+		sqlCatalogService.syncCatalog(uid, catalogRows);
+        CatalogResponse catalog = sqlCatalogService.findByUserId(uid);
 
 		return new FullPerformanceBatchResponse(
-				created,
+				createdFromSql,
 				updated,
 				catalog
 		);
 	}
+
+    private List<String> performanceIds(List<PerformanceResponse> performances) {
+        if (performances == null || performances.isEmpty()) {
+            return List.of();
+        }
+
+        return performances.stream()
+                .map(PerformanceResponse::id)
+                .toList();
+    }
+
+    private List<PerformanceResponse> findRequiredSqlPerformances(
+            String uid,
+            List<String> performanceIds
+    ) {
+        if (performanceIds == null || performanceIds.isEmpty()) {
+            return List.of();
+        }
+
+        List<PerformanceResponse> performances =
+                sqlPerformanceService.findByIds(uid, performanceIds);
+
+        if (performances.size() != performanceIds.size()) {
+            throw new IllegalStateException("Postgres read did not return every expected performance.");
+        }
+
+        return performances;
+    }
 }
