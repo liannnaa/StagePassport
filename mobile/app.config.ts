@@ -56,6 +56,7 @@ export default {
       firebaseAppId: process.env.FIREBASE_APP_ID,
       firebaseMeasurementId: process.env.FIREBASE_MEASUREMENT_ID,
       googleWebClientId: process.env.GOOGLE_WEB_CLIENT_ID,
+      apiUrl: process.env.EXPO_PUBLIC_API_URL,
     },
   },
 };

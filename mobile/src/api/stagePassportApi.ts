@@ -1,4 +1,5 @@
 import { auth } from '../features/auth/services/firebase';
+import Constants from 'expo-constants';
 import { Performance } from '../features/performances/types/performance';
 import { PerformancePayload, CatalogSyncRow, CatalogReplacement, CatalogType } from '../features/performances/types/performanceContextTypes';
 import { buildShowId } from '../features/performances/utils/showId';
@@ -15,7 +16,19 @@ export type CatalogResponse = {
   subGenres: SubGenreOption[];
 };
 
-const API_URL = 'http://192.168.1.94:8080';
+const configuredApiUrl = Constants.expoConfig?.extra?.apiUrl;
+const apiUrl =
+  typeof configuredApiUrl === 'string' && configuredApiUrl.trim()
+    ? configuredApiUrl.replace(/\/$/, '')
+    : undefined;
+
+function getApiUrl(): string {
+  if (apiUrl) {
+    return apiUrl;
+  }
+
+  throw new Error('Missing API URL. Set EXPO_PUBLIC_API_URL before starting Expo.');
+}
 
 export async function getPerformancesFromApi(): Promise<Performance[]> {
   const token = await auth.currentUser?.getIdToken();
@@ -24,7 +37,7 @@ export async function getPerformancesFromApi(): Promise<Performance[]> {
     throw new Error('User is not authenticated.');
   }
 
-  const res = await fetch(`${API_URL}/api/performances`, {
+  const res = await fetch(`${getApiUrl()}/api/performances`, {
     headers: {
       Authorization: `Bearer ${token}`,
     },
@@ -49,7 +62,7 @@ export async function createPerformanceFromApi(payload: PerformancePayload): Pro
     showId: buildShowId(payload.showName, payload.date),
   };
 
-  const res = await fetch(`${API_URL}/api/performances`, {
+  const res = await fetch(`${getApiUrl()}/api/performances`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -72,7 +85,7 @@ export async function createPerformancesBatchFromApi(payloads: Array<Omit<Perfor
     throw new Error('User is not authenticated.');
   }
 
-  const res = await fetch(`${API_URL}/api/performances/batch`, {
+  const res = await fetch(`${getApiUrl()}/api/performances/batch`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -100,7 +113,7 @@ export async function updatePerformanceFromApi(performanceId: string, payload: P
     showId: buildShowId(payload.showName, payload.date),
   };
 
-  const res = await fetch(`${API_URL}/api/performances/${performanceId}`, {
+  const res = await fetch(`${getApiUrl()}/api/performances/${performanceId}`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
@@ -121,7 +134,7 @@ export async function deletePerformanceFromApi(performanceId: string): Promise<v
     throw new Error('User is not authenticated.');
   }
 
-  const res = await fetch(`${API_URL}/api/performances/${performanceId}`, {
+  const res = await fetch(`${getApiUrl()}/api/performances/${performanceId}`, {
     method: 'DELETE',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -145,7 +158,7 @@ export async function updatePerformancesBatchFromApi(
     throw new Error('User is not authenticated.');
   }
 
-  const res = await fetch(`${API_URL}/api/performances/batch`, {
+  const res = await fetch(`${getApiUrl()}/api/performances/batch`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
@@ -170,7 +183,7 @@ export async function deletePerformancesBatchFromApi(
     throw new Error('User is not authenticated.');
   }
 
-  const res = await fetch(`${API_URL}/api/performances/batch`, {
+  const res = await fetch(`${getApiUrl()}/api/performances/batch`, {
     method: 'DELETE',
     headers: {
       'Content-Type': 'application/json',
@@ -191,7 +204,7 @@ export async function getCatalogFromApi(): Promise<CatalogResponse> {
     throw new Error('User is not authenticated.');
   }
 
-  const res = await fetch(`${API_URL}/api/catalog`, {
+  const res = await fetch(`${getApiUrl()}/api/catalog`, {
     headers: {
       Authorization: `Bearer ${token}`,
     },
@@ -242,7 +255,7 @@ async function createCatalogItem<T>(path: string, body: unknown): Promise<T> {
     throw new Error('User is not authenticated.');
   }
 
-  const res = await fetch(`${API_URL}${path}`, {
+  const res = await fetch(`${getApiUrl()}${path}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -267,7 +280,7 @@ export async function syncCatalogFromApi(
     throw new Error('User is not authenticated.');
   }
 
-  const res = await fetch(`${API_URL}/api/catalog/sync`, {
+  const res = await fetch(`${getApiUrl()}/api/catalog/sync`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -288,7 +301,7 @@ async function deleteCatalogItem(path: string): Promise<void> {
 
   if (!token) throw new Error('User is not authenticated.');
 
-  const res = await fetch(`${API_URL}${path}`, {
+  const res = await fetch(`${getApiUrl()}${path}`, {
     method: 'DELETE',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -328,7 +341,7 @@ export async function replaceCatalogValueFromApi(type: CatalogType, oldId: strin
 
   if (!token) throw new Error('User is not authenticated.');
 
-  const res = await fetch(`${API_URL}/api/catalog/replace`, {
+  const res = await fetch(`${getApiUrl()}/api/catalog/replace`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
@@ -358,7 +371,7 @@ export async function syncArtistGenresFromApi(
     throw new Error('User is not authenticated.');
   }
 
-  const res = await fetch(`${API_URL}/api/performances/artist/genres`, {
+  const res = await fetch(`${getApiUrl()}/api/performances/artist/genres`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
@@ -390,7 +403,7 @@ export async function createPerformancesBatchFullFromApi(
 
   if (!token) throw new Error('User is not authenticated.');
 
-  const res = await fetch(`${API_URL}/api/performances/batch/full`, {
+  const res = await fetch(`${getApiUrl()}/api/performances/batch/full`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

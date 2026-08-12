@@ -25,6 +25,13 @@ public class SqlPerformanceService {
     @Transactional
     public void createFromPerformance(String firebaseUid, PerformanceResponse performance) {
         UUID userId = ensureUser(firebaseUid);
+        UUID existingPerformanceId = findPerformanceIdByFirestoreId(userId, performance.id());
+
+        if (existingPerformanceId != null) {
+            updatePerformance(firebaseUid, performance.id(), toPerformanceRequest(performance));
+            return;
+        }
+
         UUID artistId = ensureArtist(userId, performance.artist());
         UUID venueId = ensureVenue(userId, performance.venue(), performance.city());
         UUID showId = ensureShow(userId, performance.showName(), performance.showId(), venueId, performance.city(), performance.date());
@@ -53,8 +60,9 @@ public class SqlPerformanceService {
             toSqlDate(performance.date())
         );
 
-        for (String tag : performance.tags()) {
+        for (String tag : safeTags(performance.tags())) {
             UUID tagId = ensureTag(userId, tag);
+            if (tagId == null) continue;
 
             jdbcTemplate.update("""
                 INSERT INTO performance_tags (performance_id, tag_id)
@@ -139,6 +147,16 @@ public class SqlPerformanceService {
             userId
         );
 
+        UUID oldShowId = queryUuid("""
+            SELECT show_id AS id
+            FROM performances
+            WHERE id = ?
+            AND user_id = ?
+            """,
+            performanceId,
+            userId
+        );
+
         jdbcTemplate.update("""
             UPDATE performances
             SET artist_id = ?,
@@ -172,8 +190,9 @@ public class SqlPerformanceService {
             performanceId
         );
 
-        for (String tag : request.tags() == null ? List.<String>of() : request.tags()) {
+        for (String tag : safeTags(request.tags())) {
             UUID tagId = ensureTag(userId, tag);
+            if (tagId == null) continue;
 
             jdbcTemplate.update("""
                 INSERT INTO performance_tags (performance_id, tag_id)
@@ -202,6 +221,7 @@ public class SqlPerformanceService {
         }
 
         deleteOrphanArtist(userId, oldArtistId);
+        deleteOrphanShow(userId, oldShowId);
         deleteOrphanVenue(userId, oldVenueId);
     }
 
@@ -297,6 +317,52 @@ public class SqlPerformanceService {
         }
     }
 
+    @Transactional
+    public void updateGenresByArtist(
+            String firebaseUid,
+            String artistName,
+            String genre,
+            String subGenre
+    ) {
+        UUID userId = ensureUser(firebaseUid);
+        String normalizedArtistName = normalize(artistName);
+
+        if (normalizedArtistName.isBlank()) {
+            return;
+        }
+
+        UUID artistId = queryUuid("""
+            SELECT id
+            FROM artists
+            WHERE user_id = ?
+            AND normalized_name = ?
+            """,
+            userId,
+            normalizedArtistName
+        );
+
+        if (artistId == null) {
+            return;
+        }
+
+        UUID genreId = ensureGenre(userId, genre, null);
+        UUID subGenreId = ensureGenre(userId, subGenre, genreId);
+
+        jdbcTemplate.update("""
+            UPDATE performances
+            SET genre_id = ?,
+                sub_genre_id = ?,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE user_id = ?
+            AND artist_id = ?
+            """,
+            genreId,
+            subGenreId,
+            userId,
+            artistId
+        );
+    }
+
     private UUID ensureUser(String firebaseUid) {
         UUID existing = queryUuid("""
             SELECT id FROM app_users WHERE firebase_uid = ?
@@ -321,13 +387,6 @@ public class SqlPerformanceService {
 
     private UUID ensureArtist(UUID userId, String name) {
         String normalized = normalize(name);
-
-        UUID existing = queryUuid("""
-            SELECT id FROM artists WHERE user_id = ? AND normalized_name = ?
-            """, userId, normalized);
-
-        if (existing != null) return existing;
-
         UUID id = UUID.randomUUID();
 
         jdbcTemplate.update("""
@@ -352,13 +411,6 @@ public class SqlPerformanceService {
         if (isBlank(venueName) && isBlank(city)) return null;
 
         String normalizedKey = normalize(venueName) + "-" + normalize(city);
-
-        UUID existing = queryUuid("""
-            SELECT id FROM venues WHERE user_id = ? AND normalized_key = ?
-            """, userId, normalizedKey);
-
-        if (existing != null) return existing;
-
         UUID id = UUID.randomUUID();
 
         jdbcTemplate.update("""
@@ -382,12 +434,6 @@ public class SqlPerformanceService {
     }
 
     private UUID ensureShow(UUID userId, String showName, String externalShowId, UUID venueId, String city, String rawDate) {
-        UUID existing = queryUuid("""
-            SELECT id FROM shows WHERE user_id = ? AND show_id = ?
-            """, userId, externalShowId);
-
-        if (existing != null) return existing;
-
         UUID id = UUID.randomUUID();
 
         jdbcTemplate.update("""
@@ -436,16 +482,27 @@ public class SqlPerformanceService {
             parentGenreId
         );
 
-        if (existing != null) return existing;
+        if (existing != null) {
+            jdbcTemplate.update("""
+                UPDATE genres
+                SET name = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE user_id = ?
+                AND id = ?
+                """,
+                clean(name),
+                userId,
+                existing
+            );
+
+            return existing;
+        }
 
         UUID id = UUID.randomUUID();
 
         jdbcTemplate.update("""
             INSERT INTO genres (id, user_id, name, normalized_name, parent_genre_id)
             VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT (user_id, normalized_name, parent_genre_id) DO UPDATE
-            SET name = EXCLUDED.name,
-                updated_at = CURRENT_TIMESTAMP
             """,
             id,
             userId,
@@ -474,13 +531,6 @@ public class SqlPerformanceService {
         if (isBlank(name)) return null;
 
         String normalized = normalize(name);
-
-        UUID existing = queryUuid("""
-            SELECT id FROM tags WHERE user_id = ? AND normalized_name = ?
-            """, userId, normalized);
-
-        if (existing != null) return existing;
-
         UUID id = UUID.randomUUID();
 
         jdbcTemplate.update("""
@@ -593,6 +643,30 @@ public class SqlPerformanceService {
             userId,
             firestorePerformanceId
         );
+    }
+
+    private PerformanceRequest toPerformanceRequest(PerformanceResponse performance) {
+        return new PerformanceRequest(
+                performance.artist(),
+                performance.venue(),
+                performance.city(),
+                performance.date(),
+                performance.billing(),
+                safeTags(performance.tags()),
+                performance.genre(),
+                performance.subGenre(),
+                performance.showName(),
+                performance.showId()
+        );
+    }
+
+    private List<String> safeTags(List<String> tags) {
+        if (tags == null) return List.of();
+
+        return tags.stream()
+                .filter(tag -> !isBlank(tag))
+                .map(String::trim)
+                .toList();
     }
 
     private void deleteOrphanArtist(UUID userId, UUID artistId) {

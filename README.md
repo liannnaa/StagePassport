@@ -122,6 +122,180 @@ mobile/
 
 ---
 
+## Running Locally
+
+Stage Passport has two local pieces:
+
+- `backend/`: Spring Boot API, Firebase auth verification, PostgreSQL dual-write work
+- `mobile/`: React Native app run through Expo
+
+Run commands from the repository root unless a step says otherwise.
+
+### Prerequisites
+
+- Java 21
+- Docker Desktop
+- Node.js and npm
+- Expo CLI via `npx`
+- Firebase service account JSON for authenticated API routes
+
+### 1. Start PostgreSQL
+
+The backend expects PostgreSQL at `localhost:5432` with the credentials defined in `backend/docker-compose.yml`.
+
+```sh
+cd backend
+docker compose up -d postgres
+```
+
+Useful checks:
+
+```sh
+docker compose ps
+docker compose logs postgres
+```
+
+To stop the database:
+
+```sh
+docker compose down
+```
+
+To stop the database and remove local data:
+
+```sh
+docker compose down -v
+```
+
+### 2. Configure Firebase Credentials
+
+The backend reads Firebase Admin credentials from:
+
+```text
+backend/secrets/firebase-service-account.json
+```
+
+Create the `backend/secrets/` folder and place the service account JSON there.
+
+If this file is missing, the backend can still boot and `/api/health` will work, but Firebase-protected API routes will reject requests until credentials are configured.
+
+### 3. Run the Backend
+
+In a terminal:
+
+```sh
+cd backend
+./gradlew bootRun
+```
+
+On startup, Flyway runs the database migrations automatically. The API runs at:
+
+```text
+http://localhost:8080
+```
+
+Health check:
+
+```sh
+curl http://localhost:8080/api/health
+```
+
+Expected response:
+
+```text
+Stage Passport API is running
+```
+
+Run backend tests:
+
+```sh
+cd backend
+./gradlew test
+```
+
+### 4. Run the Frontend
+
+In a second terminal:
+
+```sh
+cd mobile
+npm install
+EXPO_PUBLIC_API_URL=http://localhost:8080 npx expo start
+```
+
+Expo will show options for opening the app in a simulator, emulator, browser, or Expo Go.
+
+The mobile API base URL is read from:
+
+```text
+EXPO_PUBLIC_API_URL
+```
+
+When running on a physical phone, use your computer's LAN IP address instead of `localhost`:
+
+```sh
+EXPO_PUBLIC_API_URL=http://YOUR_COMPUTER_LAN_IP:8080 npx expo start
+```
+
+When running on an iOS simulator, `http://localhost:8080` can usually reach the backend on your machine.
+
+For production builds, set `EXPO_PUBLIC_API_URL` to the deployed backend URL through your build environment or EAS secrets.
+
+### Common Local Issues
+
+**Backend fails with `Connection to localhost:5432 refused`**
+
+PostgreSQL is not running. Start it with:
+
+```sh
+cd backend
+docker compose up -d postgres
+```
+
+**Backend warns that `firebase-service-account.json` is missing**
+
+Add the Firebase service account file at:
+
+```text
+backend/secrets/firebase-service-account.json
+```
+
+The app can boot without it, but authenticated API requests will not work.
+
+**Expo shows `Failed to fetch catalog: 403` or `Failed to fetch performances: 403`**
+
+The mobile app reached the backend, but the backend rejected the request because Firebase authentication was not verified. The most common local cause is a missing Firebase Admin service account file.
+
+Fix:
+
+```sh
+mkdir -p backend/secrets
+```
+
+Then place your Firebase Admin SDK service account JSON at:
+
+```text
+backend/secrets/firebase-service-account.json
+```
+
+Restart the backend after adding the file:
+
+```sh
+cd backend
+./gradlew bootRun
+```
+
+**Mobile app cannot reach the backend**
+
+Check that:
+
+- The backend is running on port `8080`
+- Your phone and computer are on the same network
+- `EXPO_PUBLIC_API_URL` matches your computer's LAN IP for physical-device testing
+- macOS firewall is not blocking local network access
+
+---
+
 ## Future Roadmap
 
 - Concert recommendations

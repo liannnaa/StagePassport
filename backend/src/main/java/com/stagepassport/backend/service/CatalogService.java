@@ -207,6 +207,12 @@ public class CatalogService {
             e.printStackTrace();
         }
         CatalogResponse catalog = catalogRepository.syncCatalog(uid, syncRows);
+        try {
+            sqlCatalogService.syncCatalog(uid, syncRows);
+        } catch (Exception e) {
+            System.err.println("Postgres dual-write failed for catalog replace catalog sync");
+            e.printStackTrace();
+        }
         return new CatalogReplaceResponse(updatedPerformances, catalog);
     }
 

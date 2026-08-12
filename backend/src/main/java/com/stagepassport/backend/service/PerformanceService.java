@@ -22,15 +22,18 @@ public class PerformanceService {
     private final PerformanceRepository performanceRepository;
     private final CatalogRepository catalogRepository;
     private final SqlPerformanceService sqlPerformanceService;
+    private final SqlCatalogService sqlCatalogService;
 
     public PerformanceService(
             PerformanceRepository performanceRepository,
             CatalogRepository catalogRepository,
-            SqlPerformanceService sqlPerformanceService
+            SqlPerformanceService sqlPerformanceService,
+            SqlCatalogService sqlCatalogService
     ) {
         this.performanceRepository = performanceRepository;
         this.catalogRepository = catalogRepository;
         this.sqlPerformanceService = sqlPerformanceService;
+        this.sqlCatalogService = sqlCatalogService;
     }
 
     public List<PerformanceResponse> getPerformancesForUser(String uid) throws Exception {
@@ -155,6 +158,29 @@ public class PerformanceService {
                 ))
         );
 
+        try {
+            sqlPerformanceService.updateGenresByArtist(
+                    uid,
+                    request.artistName(),
+                    genre,
+                    subGenre
+            );
+            sqlCatalogService.syncCatalog(
+                    uid,
+                    List.of(new CatalogSyncRowRequest(
+                            "",
+                            "",
+                            genre,
+                            subGenre,
+                            "",
+                            List.of()
+                    ))
+            );
+        } catch (Exception e) {
+            System.err.println("Postgres dual-write failed for artist genre sync " + request.artistName());
+            e.printStackTrace();
+        }
+
         return new ArtistGenreSyncResponse(updatedPerformances, catalog);
     }
 
@@ -184,6 +210,18 @@ public class PerformanceService {
 								performance.subGenre()
 						)
 				);
+
+				try {
+					sqlPerformanceService.updateGenresByArtist(
+							uid,
+							performance.artist(),
+							performance.genre(),
+							performance.subGenre()
+					);
+				} catch (Exception e) {
+					System.err.println("Postgres dual-write failed for full batch artist genre sync " + performance.artist());
+					e.printStackTrace();
+				}
 			}
 		}
 
@@ -201,6 +239,13 @@ public class PerformanceService {
 
 		CatalogResponse catalog =
 				catalogRepository.syncCatalog(uid, catalogRows);
+
+		try {
+			sqlCatalogService.syncCatalog(uid, catalogRows);
+		} catch (Exception e) {
+			System.err.println("Postgres dual-write failed for full batch catalog sync");
+			e.printStackTrace();
+		}
 
 		return new FullPerformanceBatchResponse(
 				created,

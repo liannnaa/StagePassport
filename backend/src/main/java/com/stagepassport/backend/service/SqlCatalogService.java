@@ -64,7 +64,7 @@ public class SqlCatalogService {
         UUID userId = ensureUser(firebaseUid);
 
         for (CatalogSyncRowRequest row : rows) {
-            if (!isBlank(row.venue()) || !isBlank(row.city())) {
+            if (!isBlank(row.venue()) && !isBlank(row.city())) {
                 ensureVenue(userId, row.venue(), row.city());
             }
 
@@ -103,10 +103,13 @@ public class SqlCatalogService {
 
         if (tagId == null) return;
 
-        jdbcTemplate.update("""
-            DELETE FROM performance_tags
+        if (isReferenced("""
+            SELECT COUNT(*)
+            FROM performance_tags
             WHERE tag_id = ?
-            """, tagId);
+            """, tagId)) {
+            return;
+        }
 
         jdbcTemplate.update("""
             DELETE FROM tags
@@ -122,18 +125,29 @@ public class SqlCatalogService {
         UUID genreId = findGenreByNormalizedName(userId, normalizedName);
         if (genreId == null) return;
 
-        jdbcTemplate.update("""
-            UPDATE performances
-            SET genre_id = NULL,
-                sub_genre_id = NULL,
-                updated_at = CURRENT_TIMESTAMP
+        if (isReferenced("""
+            SELECT COUNT(*)
+            FROM performances
             WHERE user_id = ?
-            AND (genre_id = ? OR sub_genre_id = ?)
+            AND (
+                genre_id = ?
+                OR sub_genre_id = ?
+                OR sub_genre_id IN (
+                    SELECT id
+                    FROM genres
+                    WHERE user_id = ?
+                    AND parent_genre_id = ?
+                )
+            )
             """,
             userId,
             genreId,
+            genreId,
+            userId,
             genreId
-        );
+        )) {
+            return;
+        }
 
         jdbcTemplate.update("""
             DELETE FROM genres
@@ -152,15 +166,17 @@ public class SqlCatalogService {
         String normalizedId = normalize(id);
 
         UUID subGenreId = queryUuid("""
-            SELECT id
-            FROM genres
-            WHERE user_id = ?
-            AND parent_genre_id IS NOT NULL
+            SELECT child.id AS id
+            FROM genres child
+            JOIN genres parent
+              ON child.parent_genre_id = parent.id
+            WHERE child.user_id = ?
+            AND child.parent_genre_id IS NOT NULL
             AND (
-                normalized_name = ?
-                OR ? LIKE '%' || normalized_name
+                child.normalized_name = ?
+                OR parent.normalized_name || '-' || child.normalized_name = ?
             )
-            ORDER BY length(normalized_name) DESC
+            ORDER BY length(parent.normalized_name || '-' || child.normalized_name) DESC
             LIMIT 1
             """,
             userId,
@@ -170,16 +186,17 @@ public class SqlCatalogService {
 
         if (subGenreId == null) return;
 
-        jdbcTemplate.update("""
-            UPDATE performances
-            SET sub_genre_id = NULL,
-                updated_at = CURRENT_TIMESTAMP
+        if (isReferenced("""
+            SELECT COUNT(*)
+            FROM performances
             WHERE user_id = ?
             AND sub_genre_id = ?
             """,
             userId,
             subGenreId
-        );
+        )) {
+            return;
+        }
 
         jdbcTemplate.update("""
             DELETE FROM genres
@@ -206,27 +223,25 @@ public class SqlCatalogService {
 
         if (venueId == null) return;
 
-        jdbcTemplate.update("""
-            UPDATE performances
-            SET venue_id = NULL,
-                updated_at = CURRENT_TIMESTAMP
+        if (isReferenced("""
+            SELECT COUNT(*)
+            FROM performances
             WHERE user_id = ?
             AND venue_id = ?
             """,
             userId,
             venueId
-        );
-
-        jdbcTemplate.update("""
-            UPDATE shows
-            SET venue_id = NULL,
-                updated_at = CURRENT_TIMESTAMP
+        ) || isReferenced("""
+            SELECT COUNT(*)
+            FROM shows
             WHERE user_id = ?
             AND venue_id = ?
             """,
             userId,
             venueId
-        );
+        )) {
+            return;
+        }
 
         jdbcTemplate.update("""
             DELETE FROM user_venue_stats
@@ -249,20 +264,8 @@ public class SqlCatalogService {
 
     @Transactional
     public void deleteBilling(String firebaseUid, String normalizedName) {
-        // Billing is not normalized in SQL yet.
-        // Optional behavior: clear matching billing from performances.
-        UUID userId = ensureUser(firebaseUid);
-
-        jdbcTemplate.update("""
-            UPDATE performances
-            SET billing = NULL,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE user_id = ?
-            AND lower(regexp_replace(trim(billing), '[^a-zA-Z0-9]+', '-', 'g')) = ?
-            """,
-            userId,
-            normalizedName
-        );
+        // Billing is stored directly on performances in SQL, so deleting a
+        // Firestore billing catalog option should not alter performance history.
     }
 
     private UUID ensureUser(String firebaseUid) {
@@ -326,14 +329,34 @@ public class SqlCatalogService {
         if (isBlank(name)) return null;
 
         String normalized = normalize(name);
+
+        UUID existing = findGenreByNormalizedNameAndParent(
+                userId,
+                normalized,
+                parentGenreId
+        );
+
+        if (existing != null) {
+            jdbcTemplate.update("""
+                UPDATE genres
+                SET name = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE user_id = ?
+                AND id = ?
+                """,
+                clean(name),
+                userId,
+                existing
+            );
+
+            return existing;
+        }
+
         UUID id = UUID.randomUUID();
 
         jdbcTemplate.update("""
             INSERT INTO genres (id, user_id, name, normalized_name, parent_genre_id)
             VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT (user_id, normalized_name, parent_genre_id) DO UPDATE
-            SET name = EXCLUDED.name,
-                updated_at = CURRENT_TIMESTAMP
             """,
             id,
             userId,
@@ -414,6 +437,11 @@ public class SqlCatalogService {
                 : null,
             args
         );
+    }
+
+    private boolean isReferenced(String sql, Object... args) {
+        Integer count = jdbcTemplate.queryForObject(sql, Integer.class, args);
+        return count != null && count > 0;
     }
 
     private String normalize(String value) {
