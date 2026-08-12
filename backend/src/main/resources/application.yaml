@@ -3,9 +3,9 @@ spring:
     name: backend
 
   datasource:
-    url: jdbc:postgresql://localhost:5432/stagepassport
-    username: stagepassport
-    password: stagepassport
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/stagepassport}
+    username: ${SPRING_DATASOURCE_USERNAME:stagepassport}
+    password: ${SPRING_DATASOURCE_PASSWORD:stagepassport}
     driver-class-name: org.postgresql.Driver
 
   jpa:
@@ -21,7 +21,8 @@ spring:
     locations: classpath:db/migration
 
 server:
-  port: 8080
+  port: ${SERVER_PORT:8080}
 
 firebase:
-  service-account-path: secrets/firebase-service-account.json
+  service-account-json: ${FIREBASE_SERVICE_ACCOUNT_JSON:}
+  service-account-path: ${FIREBASE_SERVICE_ACCOUNT_PATH:secrets/firebase-service-account.json}

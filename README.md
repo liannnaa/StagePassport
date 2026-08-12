@@ -171,13 +171,15 @@ docker compose down -v
 
 ### 2. Configure Firebase Credentials
 
-The backend reads Firebase Admin credentials from:
+For local development, the backend reads Firebase Admin credentials from:
 
 ```text
 backend/secrets/firebase-service-account.json
 ```
 
 Create the `backend/secrets/` folder and place the service account JSON there.
+
+For deployed environments, provide the service account JSON through the `FIREBASE_SERVICE_ACCOUNT_JSON` environment variable instead of a file. In AWS ECS, this should come from AWS Secrets Manager.
 
 If this file is missing, the backend can still boot and `/api/health` will work, but Firebase-protected API routes will reject requests until credentials are configured.
 
@@ -215,7 +217,43 @@ cd backend
 ./gradlew test
 ```
 
-### 4. Run the Frontend
+Backend runtime environment variables:
+
+```text
+SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/stagepassport
+SPRING_DATASOURCE_USERNAME=stagepassport
+SPRING_DATASOURCE_PASSWORD=stagepassport
+FIREBASE_SERVICE_ACCOUNT_JSON=
+FIREBASE_SERVICE_ACCOUNT_PATH=secrets/firebase-service-account.json
+SERVER_PORT=8080
+```
+
+Local defaults are already configured for Docker Compose Postgres. In AWS, set the datasource variables from the RDS connection details and inject secrets from AWS Secrets Manager.
+
+### 4. Run the Backend with Docker
+
+Build the backend image:
+
+```sh
+cd backend
+docker build -t stagepassport-backend .
+```
+
+Run it against local Docker Compose Postgres:
+
+```sh
+docker run --rm \
+  -p 8080:8080 \
+  -e SPRING_DATASOURCE_URL=jdbc:postgresql://host.docker.internal:5432/stagepassport \
+  -e SPRING_DATASOURCE_USERNAME=stagepassport \
+  -e SPRING_DATASOURCE_PASSWORD=stagepassport \
+  -e FIREBASE_SERVICE_ACCOUNT_JSON="$FIREBASE_SERVICE_ACCOUNT_JSON" \
+  stagepassport-backend
+```
+
+For ECS, store `SPRING_DATASOURCE_PASSWORD` and `FIREBASE_SERVICE_ACCOUNT_JSON` in AWS Secrets Manager and inject them into the task definition as container secrets.
+
+### 5. Run the Frontend
 
 In a second terminal:
 
