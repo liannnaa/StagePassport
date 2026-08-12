@@ -35,7 +35,7 @@ public class SqlPerformanceService {
 
         return jdbcTemplate.query("""
             SELECT
-                COALESCE(p.firestore_id, p.id::text) AS id,
+                COALESCE(p.legacy_id, p.id::text) AS id,
                 COALESCE(a.name, '') AS artist,
                 COALESCE(p.billing, '') AS billing,
                 COALESCE(v.city, s.city, '') AS city,
@@ -93,7 +93,7 @@ public class SqlPerformanceService {
         for (String performanceId : performanceIds) {
             performances.addAll(jdbcTemplate.query("""
                 SELECT
-                    COALESCE(p.firestore_id, p.id::text) AS id,
+                    COALESCE(p.legacy_id, p.id::text) AS id,
                     COALESCE(a.name, '') AS artist,
                     COALESCE(p.billing, '') AS billing,
                     COALESCE(v.city, s.city, '') AS city,
@@ -123,10 +123,11 @@ public class SqlPerformanceService {
                 LEFT JOIN genres sg
                   ON sg.id = p.sub_genre_id
                 WHERE p.user_id = ?
-                AND COALESCE(p.firestore_id, p.id::text) = ?
+                AND (p.legacy_id = ? OR p.id::text = ?)
                 """,
                 this::mapPerformance,
                 userId,
+                performanceId,
                 performanceId
             ));
         }
@@ -135,44 +136,66 @@ public class SqlPerformanceService {
     }
 
     @Transactional
-    public void createFromPerformance(String firebaseUid, PerformanceResponse performance) {
+    public PerformanceResponse createPerformance(String firebaseUid, PerformanceRequest request) {
         UUID userId = ensureUser(firebaseUid);
-        UUID existingPerformanceId = findPerformanceIdByFirestoreId(userId, performance.id());
+        UUID performanceId = insertPerformance(userId, null, request);
 
-        if (existingPerformanceId != null) {
-            updatePerformance(firebaseUid, performance.id(), toPerformanceRequest(performance));
-            return;
+        return findByIds(firebaseUid, List.of(performanceId.toString())).get(0);
+    }
+
+    @Transactional
+    public List<PerformanceResponse> createManyPerformances(
+            String firebaseUid,
+            List<PerformanceRequest> requests
+    ) {
+        if (requests == null || requests.isEmpty()) {
+            return List.of();
         }
 
-        UUID artistId = ensureArtist(userId, performance.artist());
-        UUID venueId = ensureVenue(userId, performance.venue(), performance.city());
-        UUID showId = ensureShow(userId, performance.showName(), performance.showId(), venueId, performance.city(), performance.date());
-        UUID genreId = ensureGenre(userId, performance.genre(), null);
-        UUID subGenreId = ensureGenre(userId, performance.subGenre(), genreId);
+        UUID userId = ensureUser(firebaseUid);
+        List<String> performanceIds = new ArrayList<>();
+
+        for (PerformanceRequest request : requests) {
+            performanceIds.add(insertPerformance(userId, null, request).toString());
+        }
+
+        return findByIds(firebaseUid, performanceIds);
+    }
+
+    private UUID insertPerformance(
+            UUID userId,
+            String legacyId,
+            PerformanceRequest request
+    ) {
+        UUID artistId = ensureArtist(userId, request.artist());
+        UUID venueId = ensureVenue(userId, request.venue(), request.city());
+        UUID showId = ensureShow(userId, request.showName(), request.showId(), venueId, request.city(), request.date());
+        UUID genreId = ensureGenre(userId, request.genre(), null);
+        UUID subGenreId = ensureGenre(userId, request.subGenre(), genreId);
 
         UUID performanceId = UUID.randomUUID();
 
         jdbcTemplate.update("""
             INSERT INTO performances (
-                id, firestore_id, user_id, artist_id, show_id, venue_id, genre_id, sub_genre_id,
+                id, legacy_id, user_id, artist_id, show_id, venue_id, genre_id, sub_genre_id,
                 billing, raw_date, date_sort_key
             )
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             performanceId,
-            performance.id(),
+            legacyId,
             userId,
             artistId,
             showId,
             venueId,
             genreId,
             subGenreId,
-            performance.billing(),
-            performance.date(),
-            toSqlDate(performance.date())
+            request.billing(),
+            request.date(),
+            toSqlDate(request.date())
         );
 
-        for (String tag : safeTags(performance.tags())) {
+        for (String tag : safeTags(request.tags())) {
             UUID tagId = ensureTag(userId, tag);
             if (tagId == null) continue;
 
@@ -188,22 +211,14 @@ public class SqlPerformanceService {
 
         upsertArtistStats(userId, artistId);
         upsertVenueStats(userId, venueId);
-    }
 
-    @Transactional
-    public void createManyFromPerformances(
-            String firebaseUid,
-            List<PerformanceResponse> performances
-    ) {
-        for (PerformanceResponse performance : performances) {
-            createFromPerformance(firebaseUid, performance);
-        }
+        return performanceId;
     }
 
     @Transactional
     public void updatePerformance(
             String firebaseUid,
-            String firestorePerformanceId,
+            String performancePublicId,
             PerformanceRequest request
     ) {
         UUID userId = ensureUser(firebaseUid);
@@ -220,23 +235,10 @@ public class SqlPerformanceService {
         UUID genreId = ensureGenre(userId, request.genre(), null);
         UUID subGenreId = ensureGenre(userId, request.subGenre(), genreId);
 
-        UUID performanceId = findPerformanceIdByFirestoreId(userId, firestorePerformanceId);
+        UUID performanceId = findPerformanceIdByPublicId(userId, performancePublicId);
 
         if (performanceId == null) {
-            createFromPerformance(firebaseUid, new PerformanceResponse(
-                    firestorePerformanceId,
-                    request.artist(),
-                    request.billing(),
-                    request.city(),
-                    request.date(),
-                    request.genre(),
-                    request.showId(),
-                    request.showName(),
-                    request.subGenre(),
-                    request.tags() == null ? List.of() : request.tags(),
-                    request.venue()
-            ));
-            return;
+            throw new IllegalArgumentException("Performance not found: " + performancePublicId);
         }
 
         UUID oldArtistId = queryUuid("""
@@ -359,10 +361,10 @@ public class SqlPerformanceService {
     @Transactional
     public void deletePerformance(
             String firebaseUid,
-            String firestorePerformanceId
+            String performancePublicId
     ) {
         UUID userId = ensureUser(firebaseUid);
-        UUID performanceId = findPerformanceIdByFirestoreId(userId, firestorePerformanceId);
+        UUID performanceId = findPerformanceIdByPublicId(userId, performancePublicId);
 
         if (performanceId == null) {
             return;
@@ -423,13 +425,13 @@ public class SqlPerformanceService {
     @Transactional
     public void deleteManyPerformances(
             String firebaseUid,
-            List<String> firestorePerformanceIds
+            List<String> performanceIds
     ) {
-        if (firestorePerformanceIds == null || firestorePerformanceIds.isEmpty()) {
+        if (performanceIds == null || performanceIds.isEmpty()) {
             return;
         }
 
-        for (String performanceId : firestorePerformanceIds) {
+        for (String performanceId : performanceIds) {
             deletePerformance(firebaseUid, performanceId);
         }
     }
@@ -465,7 +467,7 @@ public class SqlPerformanceService {
         UUID genreId = ensureGenre(userId, genre, null);
         UUID subGenreId = ensureGenre(userId, subGenre, genreId);
         List<String> changedPerformanceIds = jdbcTemplate.query("""
-            SELECT COALESCE(firestore_id, id::text) AS id
+            SELECT COALESCE(legacy_id, id::text) AS id
             FROM performances
             WHERE user_id = ?
             AND artist_id = ?
@@ -811,30 +813,16 @@ public class SqlPerformanceService {
         }
     }
 
-    private UUID findPerformanceIdByFirestoreId(UUID userId, String firestorePerformanceId) {
+    private UUID findPerformanceIdByPublicId(UUID userId, String performancePublicId) {
         return queryUuid("""
             SELECT id
             FROM performances
             WHERE user_id = ?
-            AND firestore_id = ?
+            AND (legacy_id = ? OR id::text = ?)
             """,
             userId,
-            firestorePerformanceId
-        );
-    }
-
-    private PerformanceRequest toPerformanceRequest(PerformanceResponse performance) {
-        return new PerformanceRequest(
-                performance.artist(),
-                performance.venue(),
-                performance.city(),
-                performance.date(),
-                performance.billing(),
-                safeTags(performance.tags()),
-                performance.genre(),
-                performance.subGenre(),
-                performance.showName(),
-                performance.showId()
+            performancePublicId,
+            performancePublicId
         );
     }
 

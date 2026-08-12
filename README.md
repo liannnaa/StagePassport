@@ -63,10 +63,10 @@ Spring Boot REST API
  PostgreSQL Database
         │
         ▼
- Firebase Authentication
+ Firebase Authentication (auth only)
 ```
 
-The backend follows a layered architecture consisting of controllers, services, repositories, and domain models. Authentication is handled through Firebase while business logic and persistence are managed by Spring Boot.
+The backend follows a layered architecture consisting of controllers, services, and SQL persistence. Authentication is handled through Firebase while application data is stored in PostgreSQL.
 
 ---
 
@@ -109,7 +109,7 @@ Several backend optimizations were implemented including:
 - Memoized statistics
 - Parallel refresh operations
 - Batched database writes
-- Repository abstractions
+- Normalized SQL access patterns
 
 ---
 
@@ -126,7 +126,7 @@ mobile/
 
 Stage Passport has two local pieces:
 
-- `backend/`: Spring Boot API, Firebase auth verification, PostgreSQL dual-write work
+- `backend/`: Spring Boot API, Firebase auth verification, PostgreSQL persistence
 - `mobile/`: React Native app run through Expo
 
 Run commands from the repository root unless a step says otherwise.
@@ -138,6 +138,8 @@ Run commands from the repository root unless a step says otherwise.
 - Node.js and npm
 - Expo CLI via `npx`
 - Firebase service account JSON for authenticated API routes
+
+Firestore is no longer used for application data. Firebase is still required for authentication.
 
 ### 1. Start PostgreSQL
 

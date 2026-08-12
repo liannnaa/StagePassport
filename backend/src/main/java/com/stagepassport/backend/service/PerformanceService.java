@@ -9,8 +9,6 @@ import com.stagepassport.backend.dto.performance.FullPerformanceBatchResponse;
 import com.stagepassport.backend.dto.performance.PerformanceRequest;
 import com.stagepassport.backend.dto.performance.PerformanceResponse;
 import com.stagepassport.backend.dto.performance.PerformanceUpdateRequest;
-import com.stagepassport.backend.repository.CatalogRepository;
-import com.stagepassport.backend.repository.PerformanceRepository;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -19,19 +17,13 @@ import java.util.List;
 @Service
 public class PerformanceService {
 
-    private final PerformanceRepository performanceRepository;
-    private final CatalogRepository catalogRepository;
     private final SqlPerformanceService sqlPerformanceService;
     private final SqlCatalogService sqlCatalogService;
 
     public PerformanceService(
-            PerformanceRepository performanceRepository,
-            CatalogRepository catalogRepository,
             SqlPerformanceService sqlPerformanceService,
             SqlCatalogService sqlCatalogService
     ) {
-        this.performanceRepository = performanceRepository;
-        this.catalogRepository = catalogRepository;
         this.sqlPerformanceService = sqlPerformanceService;
         this.sqlCatalogService = sqlCatalogService;
     }
@@ -44,21 +36,14 @@ public class PerformanceService {
         String uid,
         PerformanceRequest request
 	) throws Exception {
-		PerformanceResponse created = performanceRepository.insert(uid, request);
-        sqlPerformanceService.createFromPerformance(uid, created);
-
-		return findRequiredSqlPerformances(uid, List.of(created.id())).get(0);
+		return sqlPerformanceService.createPerformance(uid, request);
 	}
 
     public List<PerformanceResponse> createPerformancesForUser(
         String uid,
         List<PerformanceRequest> requests
 	) throws Exception {
-		List<PerformanceResponse> created =
-				performanceRepository.insertMany(uid, requests);
-		sqlPerformanceService.createManyFromPerformances(uid, created);
-
-		return findRequiredSqlPerformances(uid, performanceIds(created));
+		return sqlPerformanceService.createManyPerformances(uid, requests);
 	}
 
     public void updatePerformanceForUser(
@@ -66,7 +51,6 @@ public class PerformanceService {
 			String performanceId,
 			PerformanceRequest request
 	) throws Exception {
-		performanceRepository.update(uid, performanceId, request);
 		sqlPerformanceService.updatePerformance(uid, performanceId, request);
 	}
 
@@ -74,7 +58,6 @@ public class PerformanceService {
 			String uid,
 			String performanceId
 	) throws Exception {
-		performanceRepository.delete(uid, performanceId);
 		sqlPerformanceService.deletePerformance(uid, performanceId);
 	}
 
@@ -82,7 +65,6 @@ public class PerformanceService {
 			String uid,
 			List<PerformanceUpdateRequest> updates
 	) throws Exception {
-		performanceRepository.updateMany(uid, updates);
 		return sqlPerformanceService.updateManyPerformances(uid, updates);
 	}
 
@@ -90,7 +72,6 @@ public class PerformanceService {
 			String uid,
 			List<String> performanceIds
 	) throws Exception {
-		performanceRepository.deleteMany(uid, performanceIds);
 		sqlPerformanceService.deleteManyPerformances(uid, performanceIds);
 	}
 
@@ -100,25 +81,6 @@ public class PerformanceService {
     ) throws Exception {
         String genre = request.genre() == null ? "" : request.genre().trim();
         String subGenre = request.subGenre() == null ? "" : request.subGenre().trim();
-
-        performanceRepository.updateGenresByArtist(
-                uid,
-                request.artistName(),
-                genre,
-                subGenre
-        );
-
-        catalogRepository.syncCatalogDocuments(
-                uid,
-                List.of(new CatalogSyncRowRequest(
-                        "",
-                        "",
-                        genre,
-                        subGenre,
-                        "",
-                        List.of()
-                ))
-        );
 
         List<PerformanceResponse> updatedPerformances =
                 sqlPerformanceService.updateGenresByArtist(
@@ -148,22 +110,12 @@ public class PerformanceService {
 			FullPerformanceBatchRequest request
 	) throws Exception {
 		List<PerformanceResponse> created =
-				performanceRepository.insertMany(uid, request.performances());
-		sqlPerformanceService.createManyFromPerformances(uid, created);
-        List<PerformanceResponse> createdFromSql =
-                findRequiredSqlPerformances(uid, performanceIds(created));
+                sqlPerformanceService.createManyPerformances(uid, request.performances());
 
 		List<PerformanceResponse> updated = new ArrayList<>();
 
 		if (request.syncArtistGenres()) {
 			for (PerformanceRequest performance : request.performances()) {
-                performanceRepository.updateGenresByArtist(
-                        uid,
-                        performance.artist(),
-                        performance.genre(),
-                        performance.subGenre()
-                );
-
                 updated.addAll(
                         sqlPerformanceService.updateGenresByArtist(
                                 uid,
@@ -183,46 +135,17 @@ public class PerformanceService {
 						row.genre(),
 						row.subGenre(),
 						row.billing(),
-						row.tags()
+					row.tags()
 				))
 				.toList();
 
-		catalogRepository.syncCatalogDocuments(uid, catalogRows);
 		sqlCatalogService.syncCatalog(uid, catalogRows);
         CatalogResponse catalog = sqlCatalogService.findByUserId(uid);
 
 		return new FullPerformanceBatchResponse(
-				createdFromSql,
+				created,
 				updated,
 				catalog
 		);
 	}
-
-    private List<String> performanceIds(List<PerformanceResponse> performances) {
-        if (performances == null || performances.isEmpty()) {
-            return List.of();
-        }
-
-        return performances.stream()
-                .map(PerformanceResponse::id)
-                .toList();
-    }
-
-    private List<PerformanceResponse> findRequiredSqlPerformances(
-            String uid,
-            List<String> performanceIds
-    ) {
-        if (performanceIds == null || performanceIds.isEmpty()) {
-            return List.of();
-        }
-
-        List<PerformanceResponse> performances =
-                sqlPerformanceService.findByIds(uid, performanceIds);
-
-        if (performances.size() != performanceIds.size()) {
-            throw new IllegalStateException("Postgres read did not return every expected performance.");
-        }
-
-        return performances;
-    }
 }

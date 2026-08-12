@@ -37,43 +37,72 @@ public class SqlCatalogService {
     }
 
     @Transactional
-    public void createBilling(String firebaseUid, String name) {
+    public BillingOptionResponse createBilling(String firebaseUid, String name) {
         UUID userId = ensureUser(firebaseUid);
         ensureBilling(userId, name);
+
+        String normalized = normalize(name);
+        return new BillingOptionResponse(normalized, clean(name), normalized);
     }
 
     @Transactional
-    public void createTag(String firebaseUid, String name) {
+    public TagOptionResponse createTag(String firebaseUid, String name) {
         UUID userId = ensureUser(firebaseUid);
         ensureTag(userId, name);
+
+        String normalized = normalize(name);
+        return new TagOptionResponse(normalized, clean(name), normalized);
     }
 
     @Transactional
-    public void createGenre(String firebaseUid, String name) {
+    public GenreOptionResponse createGenre(String firebaseUid, String name) {
         UUID userId = ensureUser(firebaseUid);
         ensureGenre(userId, name, null);
+
+        String normalized = normalize(name);
+        return new GenreOptionResponse(normalized, clean(name), normalized);
     }
 
     @Transactional
-    public void createVenue(String firebaseUid, VenueRequest request) {
+    public VenueOptionResponse createVenue(String firebaseUid, VenueRequest request) {
         UUID userId = ensureUser(firebaseUid);
         ensureVenue(userId, request.venueName(), request.city());
+
+        String normalizedKey = normalize(request.venueName()) + "-" + normalize(request.city());
+        return new VenueOptionResponse(
+                normalizedKey,
+                clean(request.venueName()),
+                clean(request.city()),
+                normalizedKey
+        );
     }
 
     @Transactional
-    public void createSubGenre(String firebaseUid, SubGenreRequest request) {
+    public SubGenreOptionResponse createSubGenre(String firebaseUid, SubGenreRequest request) {
         UUID userId = ensureUser(firebaseUid);
+        String genreName = hasText(request.genreName())
+                ? request.genreName()
+                : request.genreId();
 
         UUID parentGenreId = findGenreByNormalizedName(
                 userId,
-                normalize(request.genreName())
+                normalize(genreName)
         );
 
-        if (parentGenreId == null && request.genreName() != null) {
-            parentGenreId = ensureGenre(userId, request.genreName(), null);
+        if (parentGenreId == null && genreName != null) {
+            parentGenreId = ensureGenre(userId, genreName, null);
         }
 
         ensureGenre(userId, request.name(), parentGenreId);
+
+        String genreId = normalize(genreName);
+        String normalizedKey = genreId + "-" + normalize(request.name());
+        return new SubGenreOptionResponse(
+                normalizedKey,
+                genreId,
+                clean(request.name()),
+                normalizedKey
+        );
     }
 
     @Transactional
@@ -671,6 +700,10 @@ public class SqlCatalogService {
 
     private boolean isBlank(String value) {
         return value == null || value.trim().isEmpty();
+    }
+
+    private boolean hasText(String value) {
+        return value != null && !value.trim().isEmpty();
     }
 
     private CatalogResponse emptyCatalog() {

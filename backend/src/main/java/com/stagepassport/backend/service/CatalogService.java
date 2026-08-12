@@ -15,8 +15,6 @@ import com.stagepassport.backend.dto.catalog.VenueRequest;
 import com.stagepassport.backend.dto.performance.PerformanceRequest;
 import com.stagepassport.backend.dto.performance.PerformanceResponse;
 import com.stagepassport.backend.dto.performance.PerformanceUpdateRequest;
-import com.stagepassport.backend.repository.CatalogRepository;
-import com.stagepassport.backend.repository.PerformanceRepository;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -26,14 +24,10 @@ import org.springframework.stereotype.Service;
 @Service
 public class CatalogService {
 
-    private final CatalogRepository catalogRepository;
-    private final PerformanceRepository performanceRepository;
     private final SqlCatalogService sqlCatalogService;
     private final SqlPerformanceService sqlPerformanceService;
 
-    public CatalogService(CatalogRepository catalogRepository, PerformanceRepository performanceRepository, SqlCatalogService sqlCatalogService, SqlPerformanceService sqlPerformanceService) {
-        this.catalogRepository = catalogRepository;
-        this.performanceRepository = performanceRepository;
+    public CatalogService(SqlCatalogService sqlCatalogService, SqlPerformanceService sqlPerformanceService) {
         this.sqlCatalogService = sqlCatalogService;
         this.sqlPerformanceService = sqlPerformanceService;
     }
@@ -43,69 +37,48 @@ public class CatalogService {
     }
 
     public BillingOptionResponse createBilling(String uid, String name) throws Exception {
-        BillingOptionResponse created = catalogRepository.insertBilling(uid, name);
-        sqlCatalogService.createBilling(uid, name);
-
-        return created;
+        return sqlCatalogService.createBilling(uid, name);
     }
 
     public TagOptionResponse createTag(String uid, String name) throws Exception {
-        TagOptionResponse created = catalogRepository.insertTag(uid, name);
-        sqlCatalogService.createTag(uid, name);
-
-        return created;
+        return sqlCatalogService.createTag(uid, name);
     }
 
     public GenreOptionResponse createGenre(String uid, String name) throws Exception {
-        GenreOptionResponse created = catalogRepository.insertGenre(uid, name);
-        sqlCatalogService.createGenre(uid, name);
-
-        return created;
+        return sqlCatalogService.createGenre(uid, name);
     }
 
     public VenueOptionResponse createVenue(String uid, VenueRequest request) throws Exception {
-        VenueOptionResponse created = catalogRepository.insertVenue(uid, request);
-        sqlCatalogService.createVenue(uid, request);
-
-        return created;
+        return sqlCatalogService.createVenue(uid, request);
     }
 
     public SubGenreOptionResponse createSubGenre(String uid, SubGenreRequest request) throws Exception {
-        SubGenreOptionResponse created = catalogRepository.insertSubGenre(uid, request);
-        sqlCatalogService.createSubGenre(uid, request);
-
-        return created;
+        return sqlCatalogService.createSubGenre(uid, request);
     }
 
     public CatalogResponse syncCatalogForUser(String uid, List<CatalogSyncRowRequest> rows) throws Exception {
-        catalogRepository.syncCatalogDocuments(uid, rows);
         sqlCatalogService.syncCatalog(uid, rows);
 
         return sqlCatalogService.findByUserId(uid);
     }
 
     public void deleteVenue(String uid, String id) throws Exception {
-        catalogRepository.deleteVenue(uid, id);
         sqlCatalogService.deleteVenue(uid, id);
     }
 
     public void deleteBilling(String uid, String id) throws Exception {
-        catalogRepository.deleteBilling(uid, id);
         sqlCatalogService.deleteBilling(uid, id);
     }
 
     public void deleteTag(String uid, String id) throws Exception {
-        catalogRepository.deleteTag(uid, id);
         sqlCatalogService.deleteTag(uid, id);
     }
 
     public void deleteGenre(String uid, String id) throws Exception {
-        catalogRepository.deleteGenre(uid, id);
         sqlCatalogService.deleteGenre(uid, id);
     }
 
     public void deleteSubGenre(String uid, String id) throws Exception {
-        catalogRepository.deleteSubGenre(uid, id);
         sqlCatalogService.deleteSubGenre(uid, id);
     }
 
@@ -133,10 +106,8 @@ public class CatalogService {
             ));
         }
 
-        performanceRepository.updateMany(uid, updates);
         List<PerformanceResponse> updatedPerformances =
                 sqlPerformanceService.updateManyPerformances(uid, updates);
-        catalogRepository.syncCatalogDocuments(uid, syncRows);
         sqlCatalogService.syncCatalog(uid, syncRows);
         CatalogResponse catalog = sqlCatalogService.findByUserId(uid);
 
