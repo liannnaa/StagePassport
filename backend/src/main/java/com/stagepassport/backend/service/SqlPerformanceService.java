@@ -200,10 +200,11 @@ public class SqlPerformanceService {
             if (tagId == null) continue;
 
             jdbcTemplate.update("""
-                INSERT INTO performance_tags (performance_id, tag_id)
-                VALUES (?, ?)
+                INSERT INTO performance_tags (user_id, performance_id, tag_id)
+                VALUES (?, ?, ?)
                 ON CONFLICT DO NOTHING
                 """,
+                userId,
                 performanceId,
                 tagId
             );
@@ -309,10 +310,11 @@ public class SqlPerformanceService {
             if (tagId == null) continue;
 
             jdbcTemplate.update("""
-                INSERT INTO performance_tags (performance_id, tag_id)
-                VALUES (?, ?)
+                INSERT INTO performance_tags (user_id, performance_id, tag_id)
+                VALUES (?, ?, ?)
                 ON CONFLICT DO NOTHING
                 """,
+                userId,
                 performanceId,
                 tagId
             );

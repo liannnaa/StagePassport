@@ -12,6 +12,7 @@ import com.stagepassport.backend.dto.catalog.SubGenreRequest;
 import com.stagepassport.backend.dto.catalog.TagOptionResponse;
 import com.stagepassport.backend.dto.catalog.VenueOptionResponse;
 import com.stagepassport.backend.dto.catalog.VenueRequest;
+import com.stagepassport.backend.config.RequestLimits;
 import com.stagepassport.backend.security.FirebaseAuthenticationToken;
 import com.stagepassport.backend.service.CatalogService;
 
@@ -30,9 +31,14 @@ import org.springframework.web.bind.annotation.RestController;
 public class CatalogController {
 
     private final CatalogService catalogService;
+    private final RequestLimits requestLimits;
 
-    public CatalogController(CatalogService catalogService) {
+    public CatalogController(
+            CatalogService catalogService,
+            RequestLimits requestLimits
+    ) {
         this.catalogService = catalogService;
+        this.requestLimits = requestLimits;
     }
 
     @GetMapping("/api/catalog")
@@ -73,6 +79,7 @@ public class CatalogController {
 
     @PostMapping("/api/catalog/sync")
     public CatalogResponse syncCatalog(Authentication authentication, @RequestBody List<CatalogSyncRowRequest> rows) throws Exception {
+        requestLimits.checkBatchSize("Catalog sync batch", rows);
         FirebaseAuthenticationToken firebaseAuth = (FirebaseAuthenticationToken) authentication;
         return catalogService.syncCatalogForUser(firebaseAuth.getUid(), rows);
     }

@@ -26,3 +26,8 @@ server:
 firebase:
   service-account-json: ${FIREBASE_SERVICE_ACCOUNT_JSON:}
   service-account-path: ${FIREBASE_SERVICE_ACCOUNT_PATH:secrets/firebase-service-account.json}
+
+stagepassport:
+  limits:
+    max-request-bytes: ${STAGEPASSPORT_MAX_REQUEST_BYTES:1048576}
+    max-batch-size: ${STAGEPASSPORT_MAX_BATCH_SIZE:500}
