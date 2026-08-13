@@ -281,6 +281,54 @@ When running on an iOS simulator, `http://localhost:8080` can usually reach the 
 
 For production builds, set `EXPO_PUBLIC_API_URL` to the deployed backend URL through your build environment or EAS secrets.
 
+### 6. Run a Controlled Backend Load Test
+
+Use the reusable backend load-test script when you want to compare API behavior before and after performance changes. The script creates a Firebase ID token for a test user, then sends authenticated read traffic to `/api/performances` and `/api/catalog`.
+
+Required values:
+
+```text
+API_URL=http://localhost:8080
+FIREBASE_UID=Firebase UID for the test user
+FIREBASE_API_KEY=Firebase web API key
+FIREBASE_SERVICE_ACCOUNT_PATH=backend/secrets/firebase-service-account.json
+```
+
+Example against the deployed backend:
+
+```sh
+FIREBASE_API_KEY="your-firebase-web-api-key" \
+API_URL="http://your-backend-alb-url" \
+FIREBASE_UID="your-test-user-firebase-uid" \
+FIREBASE_SERVICE_ACCOUNT_PATH="backend/secrets/firebase-service-account.json" \
+LOAD_TEST_DURATION_SECONDS=300 \
+LOAD_TEST_TARGET_RPS=5 \
+LOAD_TEST_CONCURRENCY=8 \
+LOAD_TEST_REQUEST_TIMEOUT_MS=10000 \
+node backend/scripts/load-test-api.mjs
+```
+
+Useful knobs:
+
+```text
+LOAD_TEST_DURATION_SECONDS=300
+LOAD_TEST_TARGET_RPS=5
+LOAD_TEST_CONCURRENCY=8
+LOAD_TEST_REQUEST_TIMEOUT_MS=10000
+```
+
+When testing the AWS deployment, compare the load-test JSON output with CloudWatch metrics for:
+
+- ECS `CPUUtilization`
+- ECS `MemoryUtilization`
+- ALB `RequestCount`
+- ALB `TargetResponseTime`
+- ALB `HTTPCode_ELB_5XX_Count` and `HTTPCode_Target_5XX_Count`
+- RDS `CPUUtilization`
+- RDS `DatabaseConnections`
+- RDS `ReadIOPS` and `WriteIOPS`
+- RDS `FreeableMemory`
+
 ### Common Local Issues
 
 **Backend fails with `Connection to localhost:5432 refused`**
