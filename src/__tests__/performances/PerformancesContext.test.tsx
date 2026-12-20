@@ -14,6 +14,7 @@ const mockPerformancesUpdate = jest.fn();
 const mockPerformancesDelete = jest.fn();
 const mockPerformancesUpdateGenresByArtist = jest.fn();
 const mockPerformancesUpdateShowIds = jest.fn();
+const mockPerformancesUpdateDateSortKeys = jest.fn();
 const mockPerformancesGetAll = jest.fn();
 const mockPerformancesGetById = jest.fn();
 
@@ -77,6 +78,8 @@ jest.mock('../../features/performances/repository/performancesRepository', () =>
     updateGenresByArtist: (...args: any[]) =>
       mockPerformancesUpdateGenresByArtist(...args),
     updateShowIds: (...args: any[]) => mockPerformancesUpdateShowIds(...args),
+    updateDateSortKeys: (...args: any[]) =>
+      mockPerformancesUpdateDateSortKeys(...args),
     getAll: (...args: any[]) => mockPerformancesGetAll(...args),
     getById: (...args: any[]) => mockPerformancesGetById(...args),
   },
@@ -265,6 +268,7 @@ describe('PerformancesContext', () => {
     mockPerformancesDelete.mockResolvedValue(undefined);
     mockPerformancesUpdateGenresByArtist.mockResolvedValue(undefined);
     mockPerformancesUpdateShowIds.mockResolvedValue(undefined);
+    mockPerformancesUpdateDateSortKeys.mockResolvedValue(undefined);
 
     mockVenueDelete.mockResolvedValue(undefined);
     mockDeleteGenre.mockResolvedValue(undefined);
@@ -744,6 +748,20 @@ describe('PerformancesContext', () => {
       return act(async () => onData(items, fromCache));
     }
 
+    const catalogSubscribes = [
+      mockVenueSubscribe,
+      mockGenresSubscribe,
+      mockSubGenresSubscribe,
+      mockBillingsSubscribe,
+      mockTagsSubscribe,
+    ];
+
+    function emitCatalog(subscribes = catalogSubscribes, fromCache = false) {
+      return act(async () =>
+        subscribes.forEach((subscribe) => subscribe.mock.lastCall![1]([], fromCache))
+      );
+    }
+
     function shownIds() {
       return latest.performances.map((item) => item.id);
     }
@@ -926,16 +944,18 @@ describe('PerformancesContext', () => {
     describe('show id fixes', () => {
       const oldPerformance = makePerformance({ showId: 'atlanta-show-04-21-26' });
 
-      it('waits for the first sync, then saves only the wrong show ids', async () => {
+      it('waits for the sync, then saves only the wrong show ids', async () => {
         await seedCache('user-1', [oldPerformance]);
         await renderProvider();
-
-        expect(mockPerformancesUpdateShowIds).not.toHaveBeenCalled();
 
         await emitPerformances(
           [oldPerformance, makePerformance({ id: 'correct' })],
           false
         );
+
+        expect(mockPerformancesUpdateShowIds).not.toHaveBeenCalled();
+
+        await emitCatalog();
 
         expect(mockPerformancesUpdateShowIds.mock.calls).toEqual([
           ['user-1', [{ id: 'p1', showId: makePerformance().showId }]],
@@ -945,6 +965,7 @@ describe('PerformancesContext', () => {
       it('writes nothing once the show ids are correct', async () => {
         await renderProvider();
         await emitPerformances([oldPerformance], false);
+        await emitCatalog();
         await emitPerformances([makePerformance()], false);
 
         expect(mockPerformancesUpdateShowIds).toHaveBeenCalledTimes(1);
@@ -954,10 +975,79 @@ describe('PerformancesContext', () => {
         mockPerformancesUpdateShowIds.mockRejectedValue(new Error('denied'));
         await renderProvider();
         await emitPerformances([oldPerformance], false);
+        await emitCatalog();
         await emitPerformances([{ ...oldPerformance }], false);
 
         expect(mockPerformancesUpdateShowIds).toHaveBeenCalledTimes(1);
         expect(shownIds()).toEqual(['p1']);
+      });
+
+      it("never writes one user's fixes to another", async () => {
+        const view = await renderProvider();
+        await emitPerformances([oldPerformance], false);
+        await emitCatalog();
+        mockPerformancesUpdateShowIds.mockClear();
+
+        mockUseAuth.mockReturnValue({ user: { uid: 'user-2' } });
+        view.rerender(tree());
+        await act(async () => {});
+
+        expect(mockPerformancesUpdateShowIds).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('date sort key fixes', () => {
+      const correct = makePerformance({
+        date: '04-17-98',
+        dateSortKey: '1998-04-17',
+        showId: 'atlanta-show|04-17-98|fox-theatre|atlanta',
+      });
+      const wrong = { ...correct, dateSortKey: '2098-04-17' };
+      const fix = [{ id: 'p1', dateSortKey: '1998-04-17' }];
+
+      it('waits for the sync, then saves only the wrong keys', async () => {
+        await seedCache('user-1', [wrong]);
+        await renderProvider();
+        await emitPerformances([wrong, { ...correct, id: 'correct' }], false);
+
+        expect(mockPerformancesUpdateDateSortKeys).not.toHaveBeenCalled();
+
+        await emitCatalog();
+
+        expect(mockPerformancesUpdateDateSortKeys.mock.calls).toEqual([['user-1', fix]]);
+      });
+
+      it('writes nothing once the keys are correct', async () => {
+        await renderProvider();
+        await emitPerformances([wrong], false);
+        await emitCatalog();
+        await emitPerformances([correct], false);
+
+        expect(mockPerformancesUpdateDateSortKeys).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not retry in a loop after a failure', async () => {
+        mockPerformancesUpdateDateSortKeys.mockRejectedValue(new Error('denied'));
+        await renderProvider();
+        await emitPerformances([wrong], false);
+        await emitCatalog();
+        await emitPerformances([{ ...wrong }], false);
+
+        expect(mockPerformancesUpdateDateSortKeys).toHaveBeenCalledTimes(1);
+        expect(shownIds()).toEqual(['p1']);
+      });
+
+      it("never writes one user's fixes to another", async () => {
+        const view = await renderProvider();
+        await emitPerformances([wrong], false);
+        await emitCatalog();
+        mockPerformancesUpdateDateSortKeys.mockClear();
+
+        mockUseAuth.mockReturnValue({ user: { uid: 'user-2' } });
+        view.rerender(tree());
+        await act(async () => {});
+
+        expect(mockPerformancesUpdateDateSortKeys).not.toHaveBeenCalled();
       });
     });
 
@@ -967,19 +1057,6 @@ describe('PerformancesContext', () => {
         ...budokan,
         showId: 'atlanta-show|04-21-26|日本武道館|東京',
       });
-      const catalogSubscribes = [
-        mockVenueSubscribe,
-        mockGenresSubscribe,
-        mockSubGenresSubscribe,
-        mockBillingsSubscribe,
-        mockTagsSubscribe,
-      ];
-
-      function emitCatalog(subscribes = catalogSubscribes, fromCache = false) {
-        return act(async () =>
-          subscribes.forEach((subscribe) => subscribe.mock.lastCall![1]([], fromCache))
-        );
-      }
 
       it('waits for every collection, then repairs once', async () => {
         await renderProvider();

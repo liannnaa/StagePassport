@@ -1,8 +1,11 @@
+import { Performance } from '../../features/performances/types/performance';
 import {
   parseStoredDate,
   formatStoredDate,
   compareStoredDatesAsc,
   compareStoredDatesDesc,
+  findDateSortKeyFixes,
+  toDateSortKey,
 } from '../../features/performances/utils/dates';
 
 describe('dates utils', () => {
@@ -32,5 +35,31 @@ describe('dates utils', () => {
   it('handles 1900s year parsing correctly for values >= 70', () => {
     const result = parseStoredDate('04-21-70');
     expect(result.getFullYear()).toBe(1970);
+  });
+
+  it.each([
+    ['04-21-70', '1970-04-21'],
+    ['12-31-99', '1999-12-31'],
+    ['01-01-00', '2000-01-01'],
+    ['04-21-69', '2069-04-21'],
+  ])('gives the sort key for %s the right century', (date, expected) => {
+    expect(toDateSortKey(date)).toBe(expected);
+  });
+
+  it('keeps four-digit years and dates without dashes', () => {
+    expect(toDateSortKey('4-7-1998')).toBe('1998-04-07');
+    expect(toDateSortKey('1998/04/17')).toBe('1998/04/17');
+  });
+
+  it('lists only the performances with a wrong sort key', () => {
+    const performance = { date: '04-17-98' } as Performance;
+
+    expect(
+      findDateSortKeyFixes([
+        { ...performance, id: 'wrong', dateSortKey: '2098-04-17' },
+        { ...performance, id: 'correct', dateSortKey: '1998-04-17' },
+        { ...performance, id: 'missing' },
+      ])
+    ).toEqual([{ id: 'wrong', dateSortKey: '1998-04-17' }]);
   });
 });

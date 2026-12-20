@@ -23,6 +23,7 @@ import {
 
 import { repairCatalog } from '../services/catalogRepairService';
 
+import { findDateSortKeyFixes } from '../utils/dates';
 import { findShowIdFixes } from '../utils/showId';
 
 import { markStartup } from '../../../utils/startupTiming';
@@ -100,6 +101,7 @@ export function usePerformancesData(
   const isConfirmed = Boolean(user);
   const syncsRef = useRef<CollectionSync[]>([]);
   const showIdFixFailedRef = useRef(false);
+  const dateSortKeyFixFailedRef = useRef(false);
   const catalogRepairStartedRef = useRef(false);
 
   const [performances, setPerformances] = useState<Performance[]>([]);
@@ -206,6 +208,7 @@ export function usePerformancesData(
   useEffect(() => {
     clearData();
     showIdFixFailedRef.current = false;
+    dateSortKeyFixFailedRef.current = false;
     catalogRepairStartedRef.current = false;
 
     if (!userId) return;
@@ -267,7 +270,8 @@ export function usePerformancesData(
   }, [userId, isConfirmed]);
 
   useEffect(() => {
-    if (!user || !isSynced || showIdFixFailedRef.current) return;
+    // After switching accounts, the previous user's data is still here for one render.
+    if (!user || fullySyncedUserId !== user.uid || showIdFixFailedRef.current) return;
 
     const fixes = findShowIdFixes(performances);
 
@@ -277,7 +281,19 @@ export function usePerformancesData(
       // Firestore restores the old IDs after a failure, so retrying here would loop.
       showIdFixFailedRef.current = true;
     });
-  }, [user, isSynced, performances]);
+  }, [user, fullySyncedUserId, performances]);
+
+  useEffect(() => {
+    if (!user || fullySyncedUserId !== user.uid || dateSortKeyFixFailedRef.current) return;
+
+    const fixes = findDateSortKeyFixes(performances);
+
+    if (fixes.length === 0) return;
+
+    performancesRepository.updateDateSortKeys(user.uid, fixes).catch(() => {
+      dateSortKeyFixFailedRef.current = true;
+    });
+  }, [user, fullySyncedUserId, performances]);
 
   useEffect(() => {
     // After switching accounts, the previous user's data is still here for one render.
