@@ -9,11 +9,10 @@ export function normalizeArtistName(value: string): string {
 export function getArtistDisplayName(
   performances: Pick<Performance, 'artist' | 'date'>[]
 ): string {
+  const newestFirst = [...performances].sort((a, b) => compareStoredDatesDesc(a.date, b.date));
   const counts = new Map<string, number>();
 
-  for (const { artist } of [...performances].sort((a, b) =>
-    compareStoredDatesDesc(a.date, b.date)
-  )) {
+  for (const { artist } of newestFirst) {
     const spelling = artist.trim();
     counts.set(spelling, (counts.get(spelling) ?? 0) + 1);
   }

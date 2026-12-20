@@ -54,14 +54,15 @@ export default function GroupedPerformancesScreen({
     shownIdsRef.current = groupedPerformances.map((item) => item.id);
   }, [groupedPerformances]);
 
+  const title =
+    params.mode === 'concert'
+      ? groupedPerformances[0]?.showName ?? params.title
+      : getArtistDisplayName(groupedPerformances) || params.title;
+
   return (
     <ScreenContainer
       showHeader
-      title={
-        params.mode === 'concert'
-          ? groupedPerformances[0]?.showName ?? params.title
-          : getArtistDisplayName(groupedPerformances) || params.title
-      }
+      title={title}
       subtitle={`${groupedPerformances.length} performance${
         groupedPerformances.length === 1 ? '' : 's'
       }`}
@@ -79,7 +80,7 @@ export default function GroupedPerformancesScreen({
 
         navigation.navigate('ArtistForm', {
           mode: 'edit',
-          artistName: getArtistDisplayName(groupedPerformances) || params.artistName,
+          artistName: title,
         });
       }}
     >
