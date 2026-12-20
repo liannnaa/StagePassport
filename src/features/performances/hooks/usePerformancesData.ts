@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Performance } from '../types/performance';
 import { performancesRepository } from '../repository/performancesRepository';
@@ -39,15 +39,21 @@ type SyncHandlers<T> = {
   onError?: () => void;
 };
 
-function syncCollection<T>(
+type CollectionSync = {
+  start: () => void;
+  stop: () => void;
+};
+
+function createCollectionSync<T>(
   userId: string,
   collection: CachedCollection,
   subscribe: Subscribe<T>,
   { onItems, onLive, onError }: SyncHandlers<T>
-): () => void {
+): CollectionSync {
   let isActive = true;
   let isLive = false;
   let isShowingCache = false;
+  let unsubscribe: (() => void) | undefined;
 
   loadCachedItems<T>(userId, collection).then((items) => {
     if (!isActive || isLive || !items) return;
@@ -56,30 +62,40 @@ function syncCollection<T>(
     onItems(items);
   });
 
-  const unsubscribe = subscribe(
-    userId,
-    (items, fromCache) => {
-      // Before the first server sync, Firestore's own cache can be empty or partial.
-      if (fromCache && isShowingCache && !isLive) return;
+  return {
+    start: () => {
+      unsubscribe = subscribe(
+        userId,
+        (items, fromCache) => {
+          // Before the first server sync, Firestore's own cache can be empty or partial.
+          if (fromCache && isShowingCache && !isLive) return;
 
-      onItems(items);
+          onItems(items);
 
-      if (fromCache) return;
+          if (fromCache) return;
 
-      isLive = true;
-      onLive?.();
-      saveCachedItems(userId, collection, items);
+          isLive = true;
+          onLive?.();
+          saveCachedItems(userId, collection, items);
+        },
+        onError
+      );
     },
-    onError
-  );
-
-  return () => {
-    isActive = false;
-    unsubscribe();
+    stop: () => {
+      isActive = false;
+      unsubscribe?.();
+    },
   };
 }
 
-export function usePerformancesData(user: AuthUser) {
+export function usePerformancesData(
+  user: AuthUser,
+  cachedUid?: string | null
+) {
+  const userId = user?.uid ?? cachedUid;
+  const isConfirmed = Boolean(user);
+  const syncsRef = useRef<CollectionSync[]>([]);
+
   const [performances, setPerformances] = useState<Performance[]>([]);
   const [venueOptions, setVenueOptions] = useState<VenueOption[]>([]);
   const [genreOptions, setGenreOptions] = useState<GenreOption[]>([]);
@@ -181,12 +197,12 @@ export function usePerformancesData(user: AuthUser) {
   useEffect(() => {
     clearData();
 
-    if (!user) return;
+    if (!userId) return;
 
     setIsLoading(true);
 
-    const unsubscribes = [
-      syncCollection(user.uid, 'performances', performancesRepository.subscribe, {
+    const syncs = [
+      createCollectionSync(userId, 'performances', performancesRepository.subscribe, {
         onItems: (items) => {
           setPerformances(items);
           setIsLoading(false);
@@ -197,25 +213,35 @@ export function usePerformancesData(user: AuthUser) {
         },
         onError: () => setIsLoading(false),
       }),
-      syncCollection(user.uid, 'venues', venueOptionsRepository.subscribe, {
+      createCollectionSync(userId, 'venues', venueOptionsRepository.subscribe, {
         onItems: setVenueOptions,
       }),
-      syncCollection(user.uid, 'genres', genresRepository.subscribeGenres, {
+      createCollectionSync(userId, 'genres', genresRepository.subscribeGenres, {
         onItems: setGenreOptions,
       }),
-      syncCollection(user.uid, 'subGenres', genresRepository.subscribeSubGenres, {
+      createCollectionSync(userId, 'subGenres', genresRepository.subscribeSubGenres, {
         onItems: setSubGenreOptions,
       }),
-      syncCollection(user.uid, 'billings', billingsRepository.subscribe, {
+      createCollectionSync(userId, 'billings', billingsRepository.subscribe, {
         onItems: setBillingOptions,
       }),
-      syncCollection(user.uid, 'tags', tagsRepository.subscribe, {
+      createCollectionSync(userId, 'tags', tagsRepository.subscribe, {
         onItems: setTagOptions,
       }),
     ];
 
-    return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
-  }, [user, clearData]);
+    syncsRef.current = syncs;
+
+    return () => {
+      syncsRef.current = [];
+      syncs.forEach((sync) => sync.stop());
+    };
+  }, [userId, clearData]);
+
+  // Separate from the effect above so confirming the login keeps cached data on screen.
+  useEffect(() => {
+    if (isConfirmed) syncsRef.current.forEach((sync) => sync.start());
+  }, [userId, isConfirmed]);
 
   return {
     performances,

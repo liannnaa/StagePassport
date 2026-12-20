@@ -36,7 +36,7 @@ export function PerformancesProvider({
 }: {
   children: React.ReactNode;
 }) {
-  const { user } = useAuth();
+  const { user, cachedUid } = useAuth();
 
   const {
     performances,
@@ -48,7 +48,7 @@ export function PerformancesProvider({
     isLoading,
     isSynced,
     refresh,
-  } = usePerformancesData(user);
+  } = usePerformancesData(user, cachedUid);
 
   const {
     filteredPerformances,
@@ -138,7 +138,7 @@ export function PerformancesProvider({
     getArtistGenreDefault,
   });
 
-  const isSyncing = Boolean(user) && !isSynced;
+  const isSyncing = Boolean(user || cachedUid) && !isSynced;
 
   const value = useMemo<PerformancesContextValue>(
     () => ({

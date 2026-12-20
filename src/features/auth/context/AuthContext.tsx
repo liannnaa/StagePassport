@@ -15,12 +15,18 @@ import {
 } from '../services/authService';
 import {
   clearStoredSession,
+  getStoredSession,
   saveStoredSession,
 } from '../services/secureSession';
+import {
+  clearCachedItems,
+  hasCachedPerformances,
+} from '../../performances/services/performancesCache';
 import { markStartup } from '../../../utils/startupTiming';
 
 type AuthContextValue = {
   user: User | null;
+  cachedUid: string | null;
   isInitializing: boolean;
   isAuthenticated: boolean;
   signUp: (email: string, password: string) => Promise<void>;
@@ -33,12 +39,26 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
+  const [cachedUid, setCachedUid] = useState<string | null>(null);
   const [isInitializing, setIsInitializing] = useState(true);
 
   useEffect(() => {
+    let isAuthReady = false;
+
+    async function restoreCachedSession() {
+      const session = await getStoredSession();
+
+      if (!session || !(await hasCachedPerformances(session.uid))) return;
+      if (!isAuthReady) setCachedUid(session.uid);
+    }
+
+    restoreCachedSession().catch(() => {});
+
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      isAuthReady = true;
       markStartup('auth ready');
       setUser(nextUser);
+      setCachedUid(null);
 
       if (nextUser) {
         await saveStoredSession({
@@ -47,6 +67,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         });
       } else {
         await clearStoredSession();
+        await clearCachedItems();
       }
 
       setIsInitializing(false);
@@ -74,6 +95,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
+      cachedUid,
       isInitializing,
       isAuthenticated: Boolean(user),
       signUp: handleSignUp,
@@ -81,7 +103,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       logOut: handleLogOut,
       resetPassword: handleResetPassword,
     }),
-    [user, isInitializing]
+    [user, cachedUid, isInitializing]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

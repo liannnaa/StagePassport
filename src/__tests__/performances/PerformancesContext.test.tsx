@@ -703,6 +703,7 @@ describe('PerformancesContext', () => {
     };
 
     let latest: ReturnType<typeof usePerformances>;
+    let renderedIds: string[][] = [];
 
     function cacheKey(userId: string) {
       return `stagepassport.cache.v1.${userId}.performances`;
@@ -718,6 +719,7 @@ describe('PerformancesContext', () => {
           <TestConsumer
             onReady={(value) => {
               latest = value;
+              renderedIds.push(value.performances.map((item) => item.id));
             }}
           />
         </PerformancesProvider>
@@ -854,6 +856,50 @@ describe('PerformancesContext', () => {
 
       expect(latest.performances).toEqual([]);
       expect(latest.isLoading).toBe(true);
+    });
+
+    it('loads cached data before the login is confirmed, without subscribing', async () => {
+      await seedCache('user-1', [cachedPerformance]);
+      mockUseAuth.mockReturnValue({ user: null, cachedUid: 'user-1' });
+      await renderProvider();
+
+      expect(shownIds()).toEqual(['cached']);
+      expect(mockPerformancesSubscribe).not.toHaveBeenCalled();
+      await expect(latest.deletePerformance('cached')).rejects.toThrow(
+        'Still syncing, try again in a moment.'
+      );
+    });
+
+    it('keeps cached data on screen when the login is confirmed', async () => {
+      await seedCache('user-1', [cachedPerformance]);
+      mockUseAuth.mockReturnValue({ user: null, cachedUid: 'user-1' });
+      const view = await renderProvider();
+      renderedIds = [];
+
+      mockUseAuth.mockReturnValue({ user: { uid: 'user-1' }, cachedUid: null });
+      view.rerender(tree());
+      await act(async () => {});
+
+      expect(renderedIds.length).toBeGreaterThan(0);
+      expect(renderedIds.every((ids) => ids.join() === 'cached')).toBe(true);
+      expect(mockPerformancesSubscribe).toHaveBeenCalledTimes(1);
+
+      await emitPerformances([makePerformance({ id: 'live' })], false);
+
+      expect(shownIds()).toEqual(['live']);
+    });
+
+    it('drops cached data when a different user is confirmed', async () => {
+      await seedCache('user-1', [cachedPerformance]);
+      mockUseAuth.mockReturnValue({ user: null, cachedUid: 'user-1' });
+      const view = await renderProvider();
+
+      mockUseAuth.mockReturnValue({ user: { uid: 'user-2' }, cachedUid: null });
+      view.rerender(tree());
+      await act(async () => {});
+
+      expect(latest.performances).toEqual([]);
+      expect(mockPerformancesSubscribe.mock.lastCall![0]).toBe('user-2');
     });
 
     it('drops the previous user and relocks writes when the user changes', async () => {
