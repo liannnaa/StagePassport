@@ -918,27 +918,37 @@ describe('PerformanceFormScreen', () => {
     });
   });
 
-  it('cancels the date picker and keeps the original date', async () => {
-    const screen = await renderScreen({ mode: 'add' });
-
-    fireEvent.press(screen.getByText('05-25-26'));
-    fireEvent.press(screen.getByText('Pick New Date'));
-    fireEvent.press(screen.getByText('Cancel Date Picker'));
-
-    await waitFor(() => {
-      expect(screen.getByText('05-25-26')).toBeTruthy();
+  describe('date picker', () => {
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date(2026, 4, 25) });
     });
-  });
 
-  it('ignores date picker onChange when no date is selected', async () => {
-    const screen = await renderScreen({ mode: 'add' });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
 
-    fireEvent.press(screen.getByText('05-25-26'));
-    fireEvent.press(screen.getByText('Pick No Date'));
-    fireEvent.press(screen.getByText('Confirm Date Picker'));
+    it('cancels the date picker and keeps the original date', async () => {
+      const screen = await renderScreen({ mode: 'add' });
 
-    await waitFor(() => {
-      expect(screen.getByText('05-25-26')).toBeTruthy();
+      fireEvent.press(screen.getByText('05-25-26'));
+      fireEvent.press(screen.getByText('Pick New Date'));
+      fireEvent.press(screen.getByText('Cancel Date Picker'));
+
+      await waitFor(() => {
+        expect(screen.getByText('05-25-26')).toBeTruthy();
+      });
+    });
+
+    it('ignores date picker onChange when no date is selected', async () => {
+      const screen = await renderScreen({ mode: 'add' });
+
+      fireEvent.press(screen.getByText('05-25-26'));
+      fireEvent.press(screen.getByText('Pick No Date'));
+      fireEvent.press(screen.getByText('Confirm Date Picker'));
+
+      await waitFor(() => {
+        expect(screen.getByText('05-25-26')).toBeTruthy();
+      });
     });
   });
 
