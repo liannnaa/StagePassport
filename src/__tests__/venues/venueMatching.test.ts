@@ -1,6 +1,6 @@
 import {
   buildVenueKey,
-  findMatchingPerformanceByShowId,
+  findMatchingPerformanceByShow,
 } from '../../features/venues/utils/venueMatching';
 import { Performance } from '../../features/performances/types/performance';
 
@@ -15,7 +15,7 @@ const performances: Performance[] = [
     tags: [],
     genre: '',
     subGenre: '',
-    showId: 'atlanta-show-04-21-26',
+    showId: 'atlanta-show|04-21-26|fox-theatre|atlanta',
     showName: 'Atlanta Show',
   },
   {
@@ -28,7 +28,7 @@ const performances: Performance[] = [
     tags: [],
     genre: '',
     subGenre: '',
-    showId: 'mitski-live-04-20-26',
+    showId: 'mitski-live|04-20-26|the-eastern|atlanta',
     showName: 'Mitski Live',
   },
 ];
@@ -48,35 +48,64 @@ describe('venueMatching', () => {
     });
   });
 
-  describe('findMatchingPerformanceByShowId', () => {
-    it('returns a matching performance by show id', () => {
-      const result = findMatchingPerformanceByShowId(
-        performances,
-        undefined,
-        'atlanta-show-04-21-26'
-      );
+  describe('findMatchingPerformanceByShow', () => {
+    const [foxShow] = performances;
+    const atlantaShow = { showName: 'Atlanta Show', date: '04-21-26' };
+    const easternShow: Performance = {
+      ...foxShow,
+      id: '3',
+      venue: 'The Eastern',
+      showId: 'atlanta-show|04-21-26|the-eastern|atlanta',
+    };
 
-      expect(result?.id).toBe('1');
+    it('returns a performance with the same show name and date', () => {
+      expect(
+        findMatchingPerformanceByShow(performances, undefined, atlantaShow)?.id
+      ).toBe('1');
     });
 
     it('returns undefined when there is no match', () => {
-      const result = findMatchingPerformanceByShowId(
-        performances,
-        undefined,
-        'missing-show'
-      );
-
-      expect(result).toBeUndefined();
+      expect(
+        findMatchingPerformanceByShow(performances, undefined, {
+          showName: 'Missing Show',
+          date: '04-21-26',
+        })
+      ).toBeUndefined();
     });
 
-    it('ignores the currently edited performance id', () => {
-      const result = findMatchingPerformanceByShowId(
-        performances,
-        '1',
-        'atlanta-show-04-21-26'
-      );
+    it('does not match a different non-Latin show on the same date', () => {
+      expect(
+        findMatchingPerformanceByShow([{ ...foxShow, showName: '÷' }], undefined, {
+          showName: '初恋',
+          date: '04-21-26',
+        })
+      ).toBeUndefined();
+    });
 
-      expect(result).toBeUndefined();
+    it('ignores the currently edited performance', () => {
+      expect(
+        findMatchingPerformanceByShow(performances, foxShow, atlantaShow)
+      ).toBeUndefined();
+    });
+
+    it('returns undefined when matches have different venues', () => {
+      expect(
+        findMatchingPerformanceByShow([foxShow, easternShow], undefined, atlantaShow)
+      ).toBeUndefined();
+    });
+
+    it('does not offer another concert when the edited show is unchanged', () => {
+      expect(
+        findMatchingPerformanceByShow([foxShow, easternShow], foxShow, atlantaShow)
+      ).toBeUndefined();
+    });
+
+    it('fills a missing venue from the same concert', () => {
+      const noVenue = { ...foxShow, id: '4', venue: '', city: '' };
+
+      expect(
+        findMatchingPerformanceByShow([foxShow, noVenue], noVenue, atlantaShow)?.id
+      ).toBe('1');
     });
   });
 });

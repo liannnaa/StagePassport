@@ -10,7 +10,7 @@ import {
 
 import { performancesRepository } from '../repository/performancesRepository';
 
-import { buildShowId } from '../utils/showId';
+import { buildShowId, resolveShowIds } from '../utils/showId';
 
 import {
   normalizeArtistPerformanceRows,
@@ -269,11 +269,11 @@ export function usePerformanceActions({
         })
       );
 
+      const showIds = resolveShowIds([...performances, normalizedShared]);
+      const showId = showIds[performances.length];
+
       const existingRowsForConcert = performances.filter(
-        (performance) =>
-          performance.showName.trim().toLowerCase() ===
-            normalizedShared.showName.toLowerCase() &&
-          performance.date.trim() === normalizedShared.date
+        (_, index) => showIds[index] === showId
       );
 
       const existingKeys = new Set(
@@ -304,11 +304,6 @@ export function usePerformanceActions({
       if (rowsToInsert.length === 0) {
         throw new Error('These artists are already saved for this concert.');
       }
-
-      const showId = buildShowId(
-        normalizedShared.showName,
-        normalizedShared.date
-      );
 
       const performanceRows = rowsToInsert.map((row) => ({
         artist: row.artist,
@@ -382,10 +377,7 @@ export function usePerformanceActions({
         throw new Error('Add at least one artist.');
       }
 
-      const nextShowId = buildShowId(
-        normalizedShared.showName,
-        normalizedShared.date
-      );
+      const nextShowId = buildShowId(normalizedShared);
 
       const existingIds = new Set(existingConcertRows.map((row) => row.id));
 
@@ -518,7 +510,7 @@ export function usePerformanceActions({
         tags: row.tags,
         genre: row.genre,
         subGenre: row.subGenre,
-        showId: buildShowId(row.showName, row.date),
+        showId: buildShowId(row),
       }));
 
       isSavingArtistRef.current = true;
@@ -608,7 +600,7 @@ export function usePerformanceActions({
           tags: row.tags,
           genre: row.genre,
           subGenre: row.subGenre,
-          showId: buildShowId(row.showName, row.date),
+          showId: buildShowId(row),
         },
       }));
 
@@ -622,7 +614,7 @@ export function usePerformanceActions({
         tags: row.tags,
         genre: row.genre,
         subGenre: row.subGenre,
-        showId: buildShowId(row.showName, row.date),
+        showId: buildShowId(row),
       }));
 
       isSavingArtistRef.current = true;

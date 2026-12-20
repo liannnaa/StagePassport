@@ -13,6 +13,7 @@ const mockPerformancesInsert = jest.fn();
 const mockPerformancesUpdate = jest.fn();
 const mockPerformancesDelete = jest.fn();
 const mockPerformancesUpdateGenresByArtist = jest.fn();
+const mockPerformancesUpdateShowIds = jest.fn();
 const mockPerformancesGetAll = jest.fn();
 const mockPerformancesGetById = jest.fn();
 
@@ -75,6 +76,7 @@ jest.mock('../../features/performances/repository/performancesRepository', () =>
     delete: (...args: any[]) => mockPerformancesDelete(...args),
     updateGenresByArtist: (...args: any[]) =>
       mockPerformancesUpdateGenresByArtist(...args),
+    updateShowIds: (...args: any[]) => mockPerformancesUpdateShowIds(...args),
     getAll: (...args: any[]) => mockPerformancesGetAll(...args),
     getById: (...args: any[]) => mockPerformancesGetById(...args),
   },
@@ -131,7 +133,7 @@ function makePerformance(overrides: Record<string, any> = {}) {
     tags: [],
     genre: 'Indie',
     subGenre: 'Indie Pop',
-    showId: 'atlanta-show-04-21-26',
+    showId: 'atlanta-show|04-21-26|fox-theatre|atlanta',
     showName: 'Atlanta Show',
     ...overrides,
   };
@@ -262,6 +264,7 @@ describe('PerformancesContext', () => {
     mockPerformancesUpdate.mockResolvedValue(undefined);
     mockPerformancesDelete.mockResolvedValue(undefined);
     mockPerformancesUpdateGenresByArtist.mockResolvedValue(undefined);
+    mockPerformancesUpdateShowIds.mockResolvedValue(undefined);
 
     mockVenueDelete.mockResolvedValue(undefined);
     mockDeleteGenre.mockResolvedValue(undefined);
@@ -914,6 +917,44 @@ describe('PerformancesContext', () => {
       await expect(latest.deletePerformance('p1')).rejects.toThrow(
         'Still syncing, try again in a moment.'
       );
+    });
+
+    describe('show id fixes', () => {
+      const oldPerformance = makePerformance({ showId: 'atlanta-show-04-21-26' });
+
+      it('waits for the first sync, then saves only the wrong show ids', async () => {
+        await seedCache('user-1', [oldPerformance]);
+        await renderProvider();
+
+        expect(mockPerformancesUpdateShowIds).not.toHaveBeenCalled();
+
+        await emitPerformances(
+          [oldPerformance, makePerformance({ id: 'correct' })],
+          false
+        );
+
+        expect(mockPerformancesUpdateShowIds.mock.calls).toEqual([
+          ['user-1', [{ id: 'p1', showId: makePerformance().showId }]],
+        ]);
+      });
+
+      it('writes nothing once the show ids are correct', async () => {
+        await renderProvider();
+        await emitPerformances([oldPerformance], false);
+        await emitPerformances([makePerformance()], false);
+
+        expect(mockPerformancesUpdateShowIds).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not retry in a loop after a failure', async () => {
+        mockPerformancesUpdateShowIds.mockRejectedValue(new Error('denied'));
+        await renderProvider();
+        await emitPerformances([oldPerformance], false);
+        await emitPerformances([{ ...oldPerformance }], false);
+
+        expect(mockPerformancesUpdateShowIds).toHaveBeenCalledTimes(1);
+        expect(shownIds()).toEqual(['p1']);
+      });
     });
   });
 });

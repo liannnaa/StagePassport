@@ -217,6 +217,20 @@ export const performancesRepository = {
     });
   },
 
+  async updateShowIds(
+    userId: string,
+    updates: Pick<Performance, 'id' | 'showId'>[]
+  ): Promise<void> {
+    await commitBatchChunks(updates, (batch, chunk) => {
+      chunk.forEach(({ id, showId }) => {
+        batch.update(performanceDoc(userId, id), {
+          showId,
+          updatedAt: serverTimestamp(),
+        });
+      });
+    });
+  },
+
   async delete(userId: string, performanceId: string): Promise<void> {
     await deleteDoc(performanceDoc(userId, performanceId));
   },

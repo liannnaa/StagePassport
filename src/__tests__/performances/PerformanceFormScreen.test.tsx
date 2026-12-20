@@ -20,9 +20,9 @@ const mockAddTagOption = jest.fn();
 const mockDeletePerformance = jest.fn();
 const mockUpdateConcertPerformances = jest.fn();
 
-const mockFindMatchingPerformanceByShowId = jest.fn<
+const mockFindMatchingPerformanceByShow = jest.fn<
   Performance | undefined,
-  [Performance[], string | undefined, string]
+  [Performance[], Performance | undefined, { showName: string; date: string }]
 >();
 
 const mockFindMatchingPerformanceByArtist = jest.fn<
@@ -345,15 +345,15 @@ jest.mock('../../features/billings/components/AddBillingModal', () => {
 });
 
 jest.mock('../../features/venues/utils/venueMatching', () => ({
-  findMatchingPerformanceByShowId: (
+  findMatchingPerformanceByShow: (
     performances: Performance[],
-    currentPerformanceId: string | undefined,
-    showId: string
+    currentPerformance: Performance | undefined,
+    show: { showName: string; date: string }
   ) =>
-    mockFindMatchingPerformanceByShowId(
+    mockFindMatchingPerformanceByShow(
       performances,
-      currentPerformanceId,
-      showId
+      currentPerformance,
+      show
     ),
 }));
 
@@ -443,7 +443,7 @@ describe('PerformanceFormScreen', () => {
         normalizedKey: 'indie|indie pop',
       },
     ]);
-    mockFindMatchingPerformanceByShowId.mockReturnValue(undefined);
+    mockFindMatchingPerformanceByShow.mockReturnValue(undefined);
     mockFindMatchingPerformanceByArtist.mockReturnValue(undefined);
   });
 
@@ -576,7 +576,7 @@ describe('PerformanceFormScreen', () => {
   });
 
   it('shows locked venue helper text when a matching show id exists', async () => {
-    mockFindMatchingPerformanceByShowId.mockReturnValue({
+    mockFindMatchingPerformanceByShow.mockReturnValue({
       id: 'existing-1',
       artist: 'Faye Webster',
       venue: 'Fox Theatre',
@@ -807,7 +807,7 @@ describe('PerformanceFormScreen', () => {
   });
 
   it('locks venue when a matching show exists even if venue and city are blank', async () => {
-    mockFindMatchingPerformanceByShowId.mockReturnValue({
+    mockFindMatchingPerformanceByShow.mockReturnValue({
       id: 'existing-1',
       artist: 'Faye Webster',
       venue: '',

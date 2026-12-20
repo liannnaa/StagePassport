@@ -1,4 +1,5 @@
 import { Performance } from '../../performances/types/performance';
+import { buildShowId, buildShowKey } from '../../performances/utils/showId';
 
 export function normalizeText(value: string): string {
   return value
@@ -12,19 +13,22 @@ export function buildVenueKey(venueName: string, city: string): string {
   return `${normalizeText(venueName)}|${normalizeText(city)}`;
 }
 
-export function findMatchingPerformanceByShowId(
+export function findMatchingPerformanceByShow(
   performances: Performance[],
-  currentPerformanceId: string | undefined,
-  showId: string
+  currentPerformance: Performance | undefined,
+  show: Pick<Performance, 'showName' | 'date'>
 ): Performance | undefined {
-  const normalizedShowId = normalizeText(showId);
-  if (!normalizedShowId) return undefined;
+  const showKey = buildShowKey(show);
+  const isSameShow =
+    currentPerformance && buildShowKey(currentPerformance) === showKey;
 
-  return performances.find((performance) => {
-    if (currentPerformanceId && performance.id === currentPerformanceId) {
-      return false;
-    }
+  const matches = performances.filter(
+    (performance) =>
+      performance.id !== currentPerformance?.id &&
+      performance.venue.trim() &&
+      buildShowKey(performance) === showKey &&
+      (!isSameShow || performance.showId === currentPerformance.showId)
+  );
 
-    return normalizeText(performance.showId) === normalizedShowId;
-  });
+  return new Set(matches.map(buildShowId)).size === 1 ? matches[0] : undefined;
 }

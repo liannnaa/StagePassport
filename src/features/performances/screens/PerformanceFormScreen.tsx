@@ -16,7 +16,6 @@ import PickerField from '../../../components/PickerField';
 
 import { RootStackParamList } from '../../../navigation/types';
 import { usePerformances } from '../context/PerformancesContext';
-import { buildShowId } from '../utils/showId';
 import { formatStoredDate, parseStoredDate } from '../utils/dates';
 import { colors, radius, spacing } from '../../../theme/tokens';
 
@@ -30,7 +29,7 @@ import AddTagModal from '../../tags/components/AddTagModal';
 import AddGenreModal from '../../genres/components/AddGenreModal';
 import AddSubGenreModal from '../../genres/components/AddSubGenreModal';
 
-import { findMatchingPerformanceByShowId } from '../../venues/utils/venueMatching';
+import { findMatchingPerformanceByShow } from '../../venues/utils/venueMatching';
 import { findMatchingPerformanceByArtist } from '../../genres/utils/artistGenreMatching';
 
 import FormField from '../components/FormField';
@@ -122,22 +121,21 @@ export default function PerformanceFormScreen({ route, navigation }: Props) {
   const [pendingSubGenreSearchText, setPendingSubGenreSearchText] = useState('');
 
   const formattedDate = formatStoredDate(date);
-  const derivedShowId = buildShowId(showName, formattedDate);
 
   useEffect(() => {
     if (!showName.trim()) return;
 
-    const matched = findMatchingPerformanceByShowId(
+    const matched = findMatchingPerformanceByShow(
       performances,
-      existingPerformance?.id,
-      derivedShowId
+      existingPerformance,
+      { showName, date: formattedDate }
     );
 
     if (matched) {
       setVenue(matched.venue);
       setCity(matched.city);
     }
-  }, [derivedShowId, performances, existingPerformance?.id, showName]);
+  }, [formattedDate, performances, existingPerformance, showName]);
 
   useEffect(() => {
     if (!genre.trim()) {

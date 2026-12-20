@@ -21,6 +21,8 @@ import {
   saveCachedItems,
 } from '../services/performancesCache';
 
+import { findShowIdFixes } from '../utils/showId';
+
 import { markStartup } from '../../../utils/startupTiming';
 
 type AuthUser = {
@@ -95,6 +97,7 @@ export function usePerformancesData(
   const userId = user?.uid ?? cachedUid;
   const isConfirmed = Boolean(user);
   const syncsRef = useRef<CollectionSync[]>([]);
+  const showIdFixFailedRef = useRef(false);
 
   const [performances, setPerformances] = useState<Performance[]>([]);
   const [venueOptions, setVenueOptions] = useState<VenueOption[]>([]);
@@ -196,6 +199,7 @@ export function usePerformancesData(
 
   useEffect(() => {
     clearData();
+    showIdFixFailedRef.current = false;
 
     if (!userId) return;
 
@@ -242,6 +246,19 @@ export function usePerformancesData(
   useEffect(() => {
     if (isConfirmed) syncsRef.current.forEach((sync) => sync.start());
   }, [userId, isConfirmed]);
+
+  useEffect(() => {
+    if (!user || !isSynced || showIdFixFailedRef.current) return;
+
+    const fixes = findShowIdFixes(performances);
+
+    if (fixes.length === 0) return;
+
+    performancesRepository.updateShowIds(user.uid, fixes).catch(() => {
+      // Firestore restores the old IDs after a failure, so retrying here would loop.
+      showIdFixFailedRef.current = true;
+    });
+  }, [user, isSynced, performances]);
 
   return {
     performances,

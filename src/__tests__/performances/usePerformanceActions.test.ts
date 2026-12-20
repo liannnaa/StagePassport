@@ -38,7 +38,7 @@ const performances = [
     tags: ['favorite'],
     genre: 'Indie Pop',
     subGenre: 'Singer-songwriter',
-    showId: 'atlanta-show-2026-05-01',
+    showId: 'atlanta-show|2026-05-01|fox-theatre|atlanta',
   },
   {
     id: 'p2',
@@ -51,7 +51,7 @@ const performances = [
     tags: ['opener'],
     genre: 'Indie Rock',
     subGenre: '',
-    showId: 'atlanta-show-2026-05-01',
+    showId: 'atlanta-show|2026-05-01|fox-theatre|atlanta',
   },
   {
     id: 'p3',
@@ -64,7 +64,7 @@ const performances = [
     tags: [],
     genre: 'Indie Pop',
     subGenre: '',
-    showId: 'solo-show-2026-06-01',
+    showId: 'solo-show|2026-06-01|tabernacle|atlanta',
   },
 ];
 
@@ -128,7 +128,7 @@ describe('usePerformanceActions', () => {
       'user-1',
       expect.objectContaining({
         artist: 'Faye Webster',
-        showId: 'atlanta-show-2026-05-01',
+        showId: 'atlanta-show|2026-05-01|fox-theatre|atlanta',
       })
     );
 
@@ -156,7 +156,7 @@ describe('usePerformanceActions', () => {
       'p1',
       expect.objectContaining({
         artist: 'Faye Webster',
-        showId: 'atlanta-show-2026-05-01',
+        showId: 'atlanta-show|2026-05-01|fox-theatre|atlanta',
       })
     );
 
@@ -195,7 +195,7 @@ describe('usePerformanceActions', () => {
     expect(result.current.getPerformanceById('p1')).toEqual(performances[0]);
     expect(result.current.getPerformanceById('missing')).toBeUndefined();
 
-    expect(result.current.getPerformancesByShowId('atlanta-show-2026-05-01')).toEqual([
+    expect(result.current.getPerformancesByShowId('atlanta-show|2026-05-01|fox-theatre|atlanta')).toEqual([
       performances[0],
       performances[1],
     ]);
@@ -210,7 +210,7 @@ describe('usePerformanceActions', () => {
     const { result } = renderUsePerformanceActions();
 
     await act(async () => {
-      await result.current.deleteConcertPerformances('atlanta-show-2026-05-01');
+      await result.current.deleteConcertPerformances('atlanta-show|2026-05-01|fox-theatre|atlanta');
     });
 
     expect(mockDeleteMany).toHaveBeenCalledWith('user-1', ['p1', 'p2']);
@@ -221,7 +221,7 @@ describe('usePerformanceActions', () => {
     const noUser = renderUsePerformanceActions({ user: null });
 
     await expect(
-      noUser.result.current.deleteConcertPerformances('atlanta-show-2026-05-01')
+      noUser.result.current.deleteConcertPerformances('atlanta-show|2026-05-01|fox-theatre|atlanta')
     ).rejects.toThrow('You must be logged in to delete a concert.');
 
     await expect(
@@ -300,7 +300,7 @@ describe('usePerformanceActions', () => {
         genre: 'Indie Pop',
         subGenre: 'Singer-songwriter',
         showName: 'Atlanta Show',
-        showId: 'atlanta-show-2026-05-01',
+        showId: 'atlanta-show|2026-05-01|fox-theatre|atlanta',
       }),
     ]);
 
@@ -338,6 +338,80 @@ describe('usePerformanceActions', () => {
         ],
       })
     ).rejects.toThrow('These artists are already saved for this concert.');
+  });
+
+  describe('same show name and date at another venue', () => {
+    const otherVenueShow = {
+      showName: 'Atlanta Show',
+      venue: 'The Eastern',
+      city: 'Atlanta',
+      date: '2026-05-01',
+    };
+    const fayeWebster = {
+      artist: 'Faye Webster',
+      billing: 'Headliner',
+      tags: ['favorite'],
+      genre: 'Indie Pop',
+      subGenre: 'Singer-songwriter',
+    };
+    const otherShowId = 'atlanta-show|2026-05-01|the-eastern|atlanta';
+    const bothConcerts = [
+      ...performances,
+      { ...fayeWebster, ...otherVenueShow, id: 'p4', showId: otherShowId },
+    ];
+
+    it('adds the same artist as a separate concert', async () => {
+      const { result } = renderUsePerformanceActions();
+
+      await act(async () => {
+        await result.current.addConcertPerformances({
+          shared: otherVenueShow,
+          artists: [fayeWebster],
+        });
+      });
+
+      expect(mockInsertMany).toHaveBeenCalledWith('user-1', [
+        expect.objectContaining({ artist: 'Faye Webster', showId: otherShowId }),
+      ]);
+    });
+
+    it('treats a blank venue as the existing concert when checking duplicates', async () => {
+      const { result } = renderUsePerformanceActions();
+
+      await expect(
+        result.current.addConcertPerformances({
+          shared: { ...otherVenueShow, venue: '', city: '' },
+          artists: [fayeWebster],
+        })
+      ).rejects.toThrow('These artists are already saved for this concert.');
+    });
+
+    it('deletes only the selected concert', async () => {
+      const { result } = renderUsePerformanceActions({ performances: bothConcerts });
+
+      await act(async () => {
+        await result.current.deleteConcertPerformances(otherShowId);
+      });
+
+      expect(mockDeleteMany).toHaveBeenCalledWith('user-1', ['p4']);
+    });
+
+    it('edits only the selected concert', async () => {
+      const { result } = renderUsePerformanceActions({ performances: bothConcerts });
+
+      await act(async () => {
+        await result.current.updateConcertPerformances(otherShowId, {
+          shared: { ...otherVenueShow, showName: 'Renamed Show' },
+          artists: [{ ...fayeWebster, performanceId: 'p4' }],
+        });
+      });
+
+      expect(mockDeleteMany).toHaveBeenCalledWith('user-1', []);
+      expect(mockUpdateMany).toHaveBeenCalledWith('user-1', [
+        expect.objectContaining({ id: 'p4' }),
+      ]);
+      expect(mockInsertMany).toHaveBeenCalledWith('user-1', []);
+    });
   });
 
   it('validates add concert payloads and auth', async () => {
@@ -427,7 +501,7 @@ describe('usePerformanceActions', () => {
     const { result } = renderUsePerformanceActions();
 
     await act(async () => {
-      await result.current.updateConcertPerformances('atlanta-show-2026-05-01', {
+      await result.current.updateConcertPerformances('atlanta-show|2026-05-01|fox-theatre|atlanta', {
         shared: {
           showName: 'Updated Show',
           venue: 'New Venue',
@@ -463,7 +537,7 @@ describe('usePerformanceActions', () => {
           artist: 'Faye Webster',
           showName: 'Updated Show',
           venue: 'New Venue',
-          showId: 'updated-show-2026-07-01',
+          showId: 'updated-show|2026-07-01|new-venue|atlanta',
         }),
       },
     ]);
@@ -512,7 +586,7 @@ describe('usePerformanceActions', () => {
     ).rejects.toThrow('Concert not found.');
 
     await expect(
-      result.current.updateConcertPerformances('atlanta-show-2026-05-01', {
+      result.current.updateConcertPerformances('atlanta-show|2026-05-01|fox-theatre|atlanta', {
         shared: { showName: 'Show', venue: '', city: '', date: '2026-05-01' },
         artists: [],
       })
@@ -559,7 +633,7 @@ describe('usePerformanceActions', () => {
         venue: 'Tabernacle',
         city: 'Atlanta',
         tags: ['favorite'],
-        showId: 'solo-show-2026-06-01',
+        showId: 'solo-show|2026-06-01|tabernacle|atlanta',
       }),
     ]);
 
@@ -693,7 +767,7 @@ describe('usePerformanceActions', () => {
         performance: expect.objectContaining({
           artist: 'Faye W.',
           showName: 'Atlanta Show Updated',
-          showId: 'atlanta-show-updated-2026-05-02',
+          showId: 'atlanta-show-updated|2026-05-02|fox-theatre|atlanta',
         }),
       },
     ]);
@@ -702,7 +776,7 @@ describe('usePerformanceActions', () => {
       expect.objectContaining({
         artist: 'Faye W.',
         showName: 'New Artist Show',
-        showId: 'new-artist-show-2026-09-01',
+        showId: 'new-artist-show|2026-09-01|tabernacle|atlanta',
       }),
     ]);
 
