@@ -38,14 +38,6 @@ jest.mock('../../components/ScreenContainer', () => {
   };
 });
 
-jest.mock('../../components/AppScrollView', () => {
-  const React = require('react');
-
-  return function MockAppScrollView({ children }: any) {
-    return <>{children}</>;
-  };
-});
-
 jest.mock('../../components/SearchBar', () => {
   const React = require('react');
   const { TextInput } = require('react-native');
@@ -182,5 +174,27 @@ describe('ArtistsScreen', () => {
     fireEvent.press(screen.getByText('Most Seen'));
 
     expect(mockSetArtistSortMode).toHaveBeenCalledWith('mostPerformances');
+  });
+
+  it('renders only the first cards of a long list', () => {
+    const groups = Array.from({ length: 50 }, (_, index) => ({
+      ...mockArtistGroups[0],
+      artistName: `Artist ${index}`,
+    }));
+
+    mockUsePerformances.mockReturnValue({
+      filteredArtistGroups: groups,
+      artistGroups: groups,
+      artistSearchQuery: '',
+      setArtistSearchQuery: mockSetArtistSearchQuery,
+      artistSortMode: 'artist',
+      setArtistSortMode: mockSetArtistSortMode,
+      isLoading: false,
+    });
+
+    const screen = render(<ArtistsScreen />);
+
+    expect(screen.getByText('Artist 0')).toBeTruthy();
+    expect(screen.queryByText('Artist 49')).toBeNull();
   });
 });

@@ -66,14 +66,6 @@ jest.mock('../../components/ScreenContainer', () => {
   };
 });
 
-jest.mock('../../components/AppScrollView', () => {
-  const React = require('react');
-
-  return function MockAppScrollView({ children }: any) {
-    return <>{children}</>;
-  };
-});
-
 jest.mock('../../components/SearchBar', () => {
   const React = require('react');
   const { TextInput } = require('react-native');
@@ -247,5 +239,30 @@ describe('PerformanceListScreen', () => {
     fireEvent.press(screen.getByText('Settings'));
 
     expect(navigation.navigate).toHaveBeenCalledWith('Settings');
+  });
+
+  it('renders only the first cards of a long list', () => {
+    const performances = Array.from({ length: 50 }, (_, index) => ({
+      ...mockPerformance,
+      id: `p${index}`,
+      showName: `Show ${index}`,
+    }));
+
+    mockUsePerformances.mockReturnValue({
+      filteredPerformances: performances,
+      performances,
+      isLoading: false,
+      searchQuery: '',
+      setSearchQuery: mockSetSearchQuery,
+      sortMode: 'newest',
+      setSortMode: mockSetSortMode,
+    });
+
+    const screen = render(
+      <PerformanceListScreen navigation={navigation as any} route={{} as any} />
+    );
+
+    expect(screen.getByText('Show 0')).toBeTruthy();
+    expect(screen.queryByText('Show 49')).toBeNull();
   });
 });

@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import ScreenContainer from '../../../components/ScreenContainer';
-import AppScrollView from '../../../components/AppScrollView';
+import AppFlatList from '../../../components/AppFlatList';
 import SearchBar from '../../../components/SearchBar';
 import SortPills, { SortOption } from '../../../components/SortPills';
 import EmptyState from '../../../components/EmptyState';
@@ -91,10 +91,13 @@ export default function PerformanceListScreen({ navigation }: Props) {
           body="Try a different search or add a new performance."
         />
       ) : (
-        <AppScrollView contentContainerStyle={styles.listContent}>
-          {filteredPerformances.map((item) => (
+        <AppFlatList
+          data={filteredPerformances}
+          keyExtractor={(item) => item.id}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.listContent}
+          renderItem={({ item }) => (
             <PerformanceCard
-              key={item.id}
               performance={item}
               onPress={() =>
                 navigation.navigate('PerformanceDetail', {
@@ -102,8 +105,8 @@ export default function PerformanceListScreen({ navigation }: Props) {
                 })
               }
             />
-          ))}
-        </AppScrollView>
+          )}
+        />
       )}
     </ScreenContainer>
   );
