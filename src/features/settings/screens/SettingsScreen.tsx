@@ -1,11 +1,13 @@
 import React from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import Constants from 'expo-constants';
 import ScreenContainer from '../../../components/ScreenContainer';
 import { useAuth } from '../../auth/context/AuthContext';
 import { colors, radius, spacing } from '../../../theme/tokens';
 
 export default function SettingsScreen({ navigation }: any) {
   const { logOut } = useAuth();
+  const { appEnv, firebaseProjectId } = Constants.expoConfig?.extra ?? {};
 
   return (
     <ScreenContainer
@@ -42,6 +44,12 @@ export default function SettingsScreen({ navigation }: any) {
             )
           }
         />
+
+        {appEnv !== 'production' && (
+          <Text style={styles.environment}>
+            Firebase project: {firebaseProjectId}
+          </Text>
+        )}
       </View>
     </ScreenContainer>
   );
@@ -101,5 +109,10 @@ const styles = StyleSheet.create({
   subtitle: {
     color: colors.textSecondary,
     fontSize: 14,
+  },
+  environment: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    textAlign: 'center',
   },
 });
