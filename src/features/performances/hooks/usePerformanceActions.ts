@@ -10,6 +10,7 @@ import {
 
 import { performancesRepository } from '../repository/performancesRepository';
 
+import { normalizeArtistName } from '../utils/artistName';
 import { buildShowId, resolveShowIds } from '../utils/showId';
 
 import {
@@ -188,11 +189,11 @@ export function usePerformanceActions({
         throw new Error('You must be logged in to delete an artist.');
       }
 
-      const normalizedArtistName = artistName.trim().toLowerCase();
+      const normalizedArtistName = normalizeArtistName(artistName);
 
       const rowsToDelete = performances.filter(
         (performance) =>
-          performance.artist.trim().toLowerCase() === normalizedArtistName
+          normalizeArtistName(performance.artist) === normalizedArtistName
       );
 
       if (rowsToDelete.length === 0) {
@@ -221,11 +222,11 @@ export function usePerformanceActions({
 
   const getPerformancesByArtistName = useCallback(
     (artistName: string) => {
-      const normalizedArtistName = artistName.trim().toLowerCase();
+      const normalizedArtistName = normalizeArtistName(artistName);
 
       return performances.filter(
         (performance) =>
-          performance.artist.trim().toLowerCase() === normalizedArtistName
+          normalizeArtistName(performance.artist) === normalizedArtistName
       );
     },
     [performances]
@@ -554,8 +555,7 @@ export function usePerformanceActions({
 
       const existingArtistRows = performances.filter(
         (performance) =>
-          performance.artist.trim().toLowerCase() ===
-          artistName.trim().toLowerCase()
+          normalizeArtistName(performance.artist) === normalizeArtistName(artistName)
       );
 
       if (existingArtistRows.length === 0) {

@@ -1,8 +1,5 @@
 import { Performance } from '../../performances/types/performance';
-
-function normalizeArtistName(value: string): string {
-  return value.trim().toLowerCase();
-}
+import { normalizeArtistName } from '../../performances/utils/artistName';
 
 export function findMatchingPerformanceByArtist(
   performances: Performance[],

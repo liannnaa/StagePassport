@@ -19,6 +19,7 @@ import SearchablePickerField, {
 import AddVenueModal from '../../venues/components/AddVenueModal';
 import { RootStackParamList } from '../../../navigation/types';
 import { usePerformances } from '../context/PerformancesContext';
+import { getArtistDisplayName } from '../utils/artistName';
 import { formatStoredDate, parseStoredDate } from '../utils/dates';
 import { colors, radius, spacing } from '../../../theme/tokens';
 import FormField from '../components/FormField';
@@ -101,10 +102,8 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
   }, [getPerformancesByArtistName, isEditMode, route.params]);
 
   const initialValues = useMemo(() => {
-    const first = existingPerformances[0];
-
     return {
-      artist: first?.artist ?? '',
+      artist: getArtistDisplayName(existingPerformances),
       rows:
         existingPerformances.length > 0
           ? existingPerformances.map((performance) => {
