@@ -1,5 +1,6 @@
 import React from 'react';
-import { render, waitFor } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { act, render, waitFor } from '@testing-library/react-native';
 import {
   PerformancesProvider,
   usePerformances,
@@ -57,6 +58,10 @@ beforeAll(() => {
 afterAll(() => {
   console.error = originalError;
 });
+
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock')
+);
 
 jest.mock('../../features/auth/context/AuthContext', () => ({
   useAuth: () => mockUseAuth(),
@@ -173,8 +178,9 @@ async function renderProviderAndGetContext() {
 }
 
 describe('PerformancesContext', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.clearAllMocks();
+    await AsyncStorage.clear();
 
     mockUseAuth.mockReturnValue({
       user: {
@@ -679,5 +685,189 @@ describe('PerformancesContext', () => {
     expect(() => render(<BadConsumer />)).toThrow(
       'usePerformances must be used within a PerformancesProvider'
     );
+  });
+
+  describe('device cache', () => {
+    const cachedPerformance = makePerformance({ id: 'cached' });
+
+    const payload = {
+      artist: 'Faye Webster',
+      venue: '',
+      city: '',
+      date: '04-21-26',
+      billing: '',
+      tags: [],
+      genre: '',
+      subGenre: '',
+      showName: 'Atlanta Show',
+    };
+
+    let latest: ReturnType<typeof usePerformances>;
+
+    function cacheKey(userId: string) {
+      return `stagepassport.cache.v1.${userId}.performances`;
+    }
+
+    async function seedCache(userId: string, items: unknown[]) {
+      await AsyncStorage.setItem(cacheKey(userId), JSON.stringify(items));
+    }
+
+    function tree() {
+      return (
+        <PerformancesProvider>
+          <TestConsumer
+            onReady={(value) => {
+              latest = value;
+            }}
+          />
+        </PerformancesProvider>
+      );
+    }
+
+    async function renderProvider() {
+      const view = render(tree());
+      await act(async () => {});
+      return view;
+    }
+
+    function emitPerformances(items: unknown[], fromCache: boolean) {
+      const onData = mockPerformancesSubscribe.mock.lastCall![1];
+      return act(async () => onData(items, fromCache));
+    }
+
+    function shownIds() {
+      return latest.performances.map((item) => item.id);
+    }
+
+    beforeEach(() => {
+      setupEmptySubscriptions();
+    });
+
+    it('shows cached data before any snapshot arrives', async () => {
+      await seedCache('user-1', [cachedPerformance]);
+      await renderProvider();
+
+      expect(shownIds()).toEqual(['cached']);
+      expect(latest.isLoading).toBe(false);
+    });
+
+    it('keeps loading when there is no cache', async () => {
+      await renderProvider();
+
+      expect(latest.performances).toEqual([]);
+      expect(latest.isLoading).toBe(true);
+    });
+
+    it.each([
+      ['empty', []],
+      ['partial', [makePerformance({ id: 'pending' })]],
+    ])('ignores offline snapshots over cached data (%s)', async (_name, items) => {
+      await seedCache('user-1', [cachedPerformance]);
+      await renderProvider();
+      await emitPerformances(items, true);
+
+      expect(shownIds()).toEqual(['cached']);
+    });
+
+    it('stops loading on an offline snapshot when there is no cache', async () => {
+      await renderProvider();
+      await emitPerformances([], true);
+
+      expect(latest.isLoading).toBe(false);
+      expect(await AsyncStorage.getItem(cacheKey('user-1'))).toBeNull();
+    });
+
+    it('replaces cached data when the server confirms an empty list', async () => {
+      await seedCache('user-1', [cachedPerformance]);
+      await renderProvider();
+      await emitPerformances([], false);
+
+      expect(latest.performances).toEqual([]);
+      expect(await AsyncStorage.getItem(cacheKey('user-1'))).toBe('[]');
+    });
+
+    it('rewrites the cache on every live snapshot', async () => {
+      await renderProvider();
+      await emitPerformances([makePerformance({ id: 'a' })], false);
+      await emitPerformances([makePerformance({ id: 'b' })], false);
+
+      const saved = JSON.parse((await AsyncStorage.getItem(cacheKey('user-1')))!);
+
+      expect(saved).toEqual([makePerformance({ id: 'b' })]);
+    });
+
+    it('shows offline changes made after the first sync', async () => {
+      await seedCache('user-1', [cachedPerformance]);
+      await renderProvider();
+      await emitPerformances([cachedPerformance], false);
+      await emitPerformances([], true);
+
+      expect(latest.performances).toEqual([]);
+    });
+
+    it('keeps cached data on screen after a listener error', async () => {
+      await seedCache('user-1', [cachedPerformance]);
+      await renderProvider();
+
+      const onError = mockPerformancesSubscribe.mock.lastCall![2];
+      await act(async () => onError(new Error('unavailable')));
+
+      expect(shownIds()).toEqual(['cached']);
+      expect(latest.isLoading).toBe(false);
+    });
+
+    it('rejects writes until the first live snapshot', async () => {
+      const message = 'Still syncing, try again in a moment.';
+
+      await seedCache('user-1', [cachedPerformance]);
+      await renderProvider();
+      await emitPerformances([], true);
+
+      await expect(latest.addPerformance(payload)).rejects.toThrow(message);
+      await expect(latest.deletePerformance('cached')).rejects.toThrow(message);
+      await expect(latest.addTagOption('VIP')).rejects.toThrow(message);
+      expect(mockPerformancesInsert).not.toHaveBeenCalled();
+      expect(mockPerformancesDelete).not.toHaveBeenCalled();
+      expect(mockTagInsert).not.toHaveBeenCalled();
+
+      await emitPerformances([cachedPerformance], false);
+      await latest.addPerformance(payload);
+
+      expect(mockPerformancesInsert).toHaveBeenCalledTimes(1);
+    });
+
+    it('never shows one user the cache of another, even if it loads late', async () => {
+      let finishLateRead!: (raw: string) => void;
+
+      jest.mocked(AsyncStorage.getItem).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishLateRead = resolve;
+          })
+      );
+
+      const view = await renderProvider();
+
+      mockUseAuth.mockReturnValue({ user: { uid: 'user-2' } });
+      view.rerender(tree());
+      await act(async () => finishLateRead(JSON.stringify([cachedPerformance])));
+
+      expect(latest.performances).toEqual([]);
+      expect(latest.isLoading).toBe(true);
+    });
+
+    it('drops the previous user and relocks writes when the user changes', async () => {
+      const view = await renderProvider();
+      await emitPerformances([makePerformance()], false);
+
+      mockUseAuth.mockReturnValue({ user: { uid: 'user-2' } });
+      view.rerender(tree());
+      await act(async () => {});
+
+      expect(latest.performances).toEqual([]);
+      await expect(latest.deletePerformance('p1')).rejects.toThrow(
+        'Still syncing, try again in a moment.'
+      );
+    });
   });
 });

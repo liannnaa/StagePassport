@@ -80,18 +80,19 @@ export const billingsRepository = {
 
   subscribe(
     userId: string,
-    onData: (items: BillingOption[]) => void,
+    onData: (items: BillingOption[], fromCache: boolean) => void,
     onError?: (error: Error) => void
   ): () => void {
     const q = query(billingCollection(userId), orderBy('name'));
 
     return onSnapshot(
       q,
+      { includeMetadataChanges: true },
       (snapshot) => {
         const items = snapshot.docs.map((item) =>
           mapBilling(item.id, item.data() as Partial<BillingDoc>)
         );
-        onData(items);
+        onData(items, snapshot.metadata.fromCache);
       },
       (error) => onError?.(error)
     );

@@ -80,18 +80,19 @@ export const tagsRepository = {
 
   subscribe(
     userId: string,
-    onData: (items: TagOption[]) => void,
+    onData: (items: TagOption[], fromCache: boolean) => void,
     onError?: (error: Error) => void
   ): () => void {
     const q = query(tagCollection(userId), orderBy('name'));
 
     return onSnapshot(
       q,
+      { includeMetadataChanges: true },
       (snapshot) => {
         const items = snapshot.docs.map((item) =>
           mapTag(item.id, item.data() as Partial<TagDoc>)
         );
-        onData(items);
+        onData(items, snapshot.metadata.fromCache);
       },
       (error) => onError?.(error)
     );

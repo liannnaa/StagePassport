@@ -144,19 +144,20 @@ export const performancesRepository = {
 
   subscribe(
     userId: string,
-    onData: (items: Performance[]) => void,
+    onData: (items: Performance[], fromCache: boolean) => void,
     onError?: (error: Error) => void
   ): () => void {
     const q = query(performancesCollection(userId), orderBy('dateSortKey', 'desc'));
 
     return onSnapshot(
       q,
+      { includeMetadataChanges: true },
       (snapshot) => {
         const items = snapshot.docs.map((item) =>
           mapPerformance(item.id, item.data() as Partial<PerformanceDoc>)
         );
 
-        onData(items);
+        onData(items, snapshot.metadata.fromCache);
       },
       (error) => onError?.(error)
     );

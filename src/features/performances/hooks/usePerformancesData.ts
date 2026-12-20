@@ -15,11 +15,69 @@ import { billingsRepository } from '../../billings/repository/billingsRepository
 import { TagOption } from '../../tags/types/tag';
 import { tagsRepository } from '../../tags/repository/tagsRepository';
 
+import {
+  CachedCollection,
+  loadCachedItems,
+  saveCachedItems,
+} from '../services/performancesCache';
+
 import { markStartup } from '../../../utils/startupTiming';
 
 type AuthUser = {
   uid: string;
 } | null | undefined;
+
+type Subscribe<T> = (
+  userId: string,
+  onData: (items: T[], fromCache: boolean) => void,
+  onError?: (error: Error) => void
+) => () => void;
+
+type SyncHandlers<T> = {
+  onItems: (items: T[]) => void;
+  onLive?: () => void;
+  onError?: () => void;
+};
+
+function syncCollection<T>(
+  userId: string,
+  collection: CachedCollection,
+  subscribe: Subscribe<T>,
+  { onItems, onLive, onError }: SyncHandlers<T>
+): () => void {
+  let isActive = true;
+  let isLive = false;
+  let isShowingCache = false;
+
+  loadCachedItems<T>(userId, collection).then((items) => {
+    if (!isActive || isLive || !items) return;
+
+    isShowingCache = true;
+    onItems(items);
+  });
+
+  const unsubscribe = subscribe(
+    userId,
+    (items, fromCache) => {
+      // Before the first server sync, Firestore's own cache can be empty or partial.
+      if (fromCache && isShowingCache && !isLive) return;
+
+      onItems(items);
+
+      if (fromCache) return;
+
+      isLive = true;
+      onLive?.();
+      saveCachedItems(userId, collection, items);
+    },
+    onError
+  );
+
+  return () => {
+    isActive = false;
+    unsubscribe();
+  };
+}
 
 export function usePerformancesData(user: AuthUser) {
   const [performances, setPerformances] = useState<Performance[]>([]);
@@ -29,6 +87,7 @@ export function usePerformancesData(user: AuthUser) {
   const [billingOptions, setBillingOptions] = useState<BillingOption[]>([]);
   const [tagOptions, setTagOptions] = useState<TagOption[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isSynced, setIsSynced] = useState(false);
 
   const clearData = useCallback(() => {
     setPerformances([]);
@@ -38,6 +97,7 @@ export function usePerformancesData(user: AuthUser) {
     setBillingOptions([]);
     setTagOptions([]);
     setIsLoading(false);
+    setIsSynced(false);
   }, []);
 
   const refreshPerformances = useCallback(async () => {
@@ -119,55 +179,42 @@ export function usePerformancesData(user: AuthUser) {
   ]);
 
   useEffect(() => {
-    if (!user) {
-      clearData();
-      return;
-    }
+    clearData();
+
+    if (!user) return;
 
     setIsLoading(true);
 
-    const unsubscribePerformances = performancesRepository.subscribe(
-      user.uid,
-      (items) => {
-        markStartup('live performances');
-        setPerformances(items);
-        setIsLoading(false);
-      },
-      () => {
-        setIsLoading(false);
-      }
-    );
+    const unsubscribes = [
+      syncCollection(user.uid, 'performances', performancesRepository.subscribe, {
+        onItems: (items) => {
+          setPerformances(items);
+          setIsLoading(false);
+        },
+        onLive: () => {
+          markStartup('live performances');
+          setIsSynced(true);
+        },
+        onError: () => setIsLoading(false),
+      }),
+      syncCollection(user.uid, 'venues', venueOptionsRepository.subscribe, {
+        onItems: setVenueOptions,
+      }),
+      syncCollection(user.uid, 'genres', genresRepository.subscribeGenres, {
+        onItems: setGenreOptions,
+      }),
+      syncCollection(user.uid, 'subGenres', genresRepository.subscribeSubGenres, {
+        onItems: setSubGenreOptions,
+      }),
+      syncCollection(user.uid, 'billings', billingsRepository.subscribe, {
+        onItems: setBillingOptions,
+      }),
+      syncCollection(user.uid, 'tags', tagsRepository.subscribe, {
+        onItems: setTagOptions,
+      }),
+    ];
 
-    const unsubscribeVenues = venueOptionsRepository.subscribe(
-      user.uid,
-      setVenueOptions
-    );
-
-    const unsubscribeGenres = genresRepository.subscribeGenres(
-      user.uid,
-      setGenreOptions
-    );
-
-    const unsubscribeSubGenres = genresRepository.subscribeSubGenres(
-      user.uid,
-      setSubGenreOptions
-    );
-
-    const unsubscribeBillings = billingsRepository.subscribe(
-      user.uid,
-      setBillingOptions
-    );
-
-    const unsubscribeTags = tagsRepository.subscribe(user.uid, setTagOptions);
-
-    return () => {
-      unsubscribePerformances();
-      unsubscribeVenues();
-      unsubscribeGenres();
-      unsubscribeSubGenres();
-      unsubscribeBillings();
-      unsubscribeTags();
-    };
+    return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
   }, [user, clearData]);
 
   return {
@@ -178,6 +225,7 @@ export function usePerformancesData(user: AuthUser) {
     billingOptions,
     tagOptions,
     isLoading,
+    isSynced,
     refresh,
   };
 }

@@ -168,18 +168,19 @@ export const genresRepository = {
 
   subscribeGenres(
     userId: string,
-    onData: (items: GenreOption[]) => void,
+    onData: (items: GenreOption[], fromCache: boolean) => void,
     onError?: (error: Error) => void
   ): () => void {
     const q = query(genresCollection(userId), orderBy('name'));
 
     return onSnapshot(
       q,
+      { includeMetadataChanges: true },
       (snapshot) => {
         const items = snapshot.docs.map((item) =>
           mapGenre(item.id, item.data() as Partial<GenreDoc>)
         );
-        onData(items);
+        onData(items, snapshot.metadata.fromCache);
       },
       (error) => onError?.(error)
     );
@@ -187,18 +188,19 @@ export const genresRepository = {
 
   subscribeSubGenres(
     userId: string,
-    onData: (items: SubGenreOption[]) => void,
+    onData: (items: SubGenreOption[], fromCache: boolean) => void,
     onError?: (error: Error) => void
   ): () => void {
     const q = query(subGenresCollection(userId), orderBy('name'));
 
     return onSnapshot(
       q,
+      { includeMetadataChanges: true },
       (snapshot) => {
         const items = snapshot.docs.map((item) =>
           mapSubGenre(item.id, item.data() as Partial<SubGenreDoc>)
         );
-        onData(items);
+        onData(items, snapshot.metadata.fromCache);
       },
       (error) => onError?.(error)
     );
