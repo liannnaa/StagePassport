@@ -44,6 +44,7 @@ yarn-error.*
 
 # scripts
 service-account.json
+/backend/secrets/
 scripts
 
 # marketing
