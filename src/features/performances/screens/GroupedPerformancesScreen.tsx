@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import ScreenContainer from '../../../components/ScreenContainer';
@@ -17,11 +17,22 @@ export default function GroupedPerformancesScreen({
 }: Props) {
   const { performances } = usePerformances();
   const params = route.params;
+  const shownIdsRef = useRef<string[]>([]);
+
+  // Editing a concert changes its show ID, so find it again by the performances last shown.
+  const showId = useMemo(() => {
+    if (params.mode !== 'concert') return '';
+    if (performances.some((item) => item.showId === params.showId)) return params.showId;
+
+    const moved = performances.find((item) => shownIdsRef.current.includes(item.id));
+
+    return moved?.showId ?? params.showId;
+  }, [performances, params]);
 
   const groupedPerformances = useMemo(() => {
     const items =
       params.mode === 'concert'
-        ? performances.filter((performance) => performance.showId === params.showId)
+        ? performances.filter((performance) => performance.showId === showId)
         : performances.filter((performance) => performance.artist === params.artistName);
 
     if (params.mode !== 'concert') return items;
@@ -32,12 +43,20 @@ export default function GroupedPerformancesScreen({
 
       return a.artist.localeCompare(b.artist);
     });
-  }, [performances, params]);
+  }, [performances, params, showId]);
+
+  useEffect(() => {
+    shownIdsRef.current = groupedPerformances.map((item) => item.id);
+  }, [groupedPerformances]);
 
   return (
     <ScreenContainer
       showHeader
-      title={params.title}
+      title={
+        params.mode === 'concert'
+          ? groupedPerformances[0]?.showName ?? params.title
+          : params.title
+      }
       subtitle={`${groupedPerformances.length} performance${
         groupedPerformances.length === 1 ? '' : 's'
       }`}
@@ -48,7 +67,7 @@ export default function GroupedPerformancesScreen({
         if (params.mode === 'concert') {
           navigation.navigate('ConcertForm', {
             mode: 'edit',
-            showId: params.showId,
+            showId,
           });
           return;
         }

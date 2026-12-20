@@ -21,6 +21,8 @@ jest.mock('../../components/ScreenContainer', () => {
     subtitle,
     showBackButton,
     onBackPress,
+    rightActionLabel,
+    onRightActionPress,
   }: any) {
     return React.createElement(
       React.Fragment,
@@ -32,6 +34,13 @@ jest.mock('../../components/ScreenContainer', () => {
             Pressable,
             { onPress: onBackPress },
             React.createElement(Text, null, 'Back')
+          )
+        : null,
+      rightActionLabel
+        ? React.createElement(
+            Pressable,
+            { onPress: onRightActionPress },
+            React.createElement(Text, null, rightActionLabel)
           )
         : null,
       children
@@ -190,5 +199,50 @@ describe('GroupedPerformancesScreen', () => {
     expect(mockNavigate).toHaveBeenCalledWith('PerformanceDetail', {
       performanceId: 'p1',
     });
+  });
+
+  it('follows the concert when its show id changes', () => {
+    const { performances } = mockUsePerformances();
+    const tree = () => (
+      <GroupedPerformancesScreen
+        route={{
+          key: '1',
+          name: 'GroupedPerformances',
+          params: {
+            mode: 'concert',
+            showId: 'atlanta-show-04-21-26',
+            title: 'Atlanta Show',
+          },
+        } as any}
+        navigation={{ navigate: mockNavigate, goBack: mockGoBack } as any}
+      />
+    );
+    const screen = render(tree());
+
+    for (const showId of ['moved-once', 'moved-twice']) {
+      mockUsePerformances.mockReturnValue({
+        performances: performances.map((item: any) => ({
+          ...item,
+          showName: 'Renamed Show',
+          showId,
+        })),
+      });
+      screen.rerender(tree());
+
+      expect(screen.getByText('2 performances')).toBeTruthy();
+      expect(screen.queryByText('Atlanta Show')).toBeNull();
+
+      fireEvent.press(screen.getByText('Edit'));
+
+      expect(mockNavigate).toHaveBeenLastCalledWith('ConcertForm', {
+        mode: 'edit',
+        showId,
+      });
+    }
+
+    mockUsePerformances.mockReturnValue({ performances: [] });
+    screen.rerender(tree());
+
+    expect(screen.getByText('No performances found')).toBeTruthy();
   });
 });

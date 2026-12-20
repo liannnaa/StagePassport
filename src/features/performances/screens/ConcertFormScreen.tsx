@@ -103,7 +103,9 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
   }, [getPerformancesByShowId, isEditMode, route.params]);
 
   const initialValues = useMemo(() => {
-    const first = existingPerformances[0];
+    const first =
+      existingPerformances.find((performance) => performance.venue.trim()) ??
+      existingPerformances[0];
 
     return {
       showName: first?.showName ?? '',
@@ -157,7 +159,7 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
   const [pendingVenueSearchText, setPendingVenueSearchText] = useState('');
 
   useEffect(() => {
-    if (!isEditMode) return;
+    if (!isEditMode || existingPerformances.length === 0) return;
 
     setShowName(initialValues.showName);
     setVenue(initialValues.venue);
@@ -165,7 +167,7 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
     setDate(initialValues.date);
     setDraftDate(initialValues.date);
     setRows(initialValues.rows);
-  }, [isEditMode, initialValues]);
+  }, [isEditMode, existingPerformances, initialValues]);
 
   const formattedDate = formatStoredDate(date);
 
@@ -390,7 +392,7 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
     }
   }
 
-  if (isEditMode && existingPerformances.length === 0) {
+  if (isEditMode && existingPerformances.length === 0 && !isSaving) {
     return (
       <ScreenContainer
         showHeader
