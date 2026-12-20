@@ -1,9 +1,11 @@
 import React from 'react';
+import { Alert } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import ConcertFormScreen from '../../features/performances/screens/ConcertFormScreen';
 
 const mockUsePerformances = jest.fn();
 const mockUpdateConcertPerformances = jest.fn();
+const mockSyncGenresForArtist = jest.fn();
 const navigation = {
   canGoBack: () => true,
   goBack: jest.fn(),
@@ -41,7 +43,12 @@ jest.mock('../../features/genres/components/AddSubGenreModal', () => () => null)
 jest.mock('../../features/catalog/components/SearchablePickerField', () => {
   const React = require('react');
   const { Text } = require('react-native');
-  return ({ selectedLabel }: any) => React.createElement(Text, null, selectedLabel);
+  return ({ label, selectedLabel, options, onSelect }: any) =>
+    React.createElement(
+      Text,
+      { testID: label, onPress: () => onSelect(options[0]) },
+      selectedLabel
+    );
 });
 
 const showId = 'atlanta-show|04-21-26|fox-theatre|atlanta';
@@ -63,12 +70,13 @@ const foxPerformance = {
 function mockConcert(performances: unknown[]) {
   mockUsePerformances.mockReturnValue({
     venueOptions: [],
-    genreOptions: [],
+    genreOptions: [{ id: 'indie', name: 'Indie', normalizedName: 'indie' }],
     billingOptions: [],
     tagOptions: [],
     getSubGenreOptionsByGenreId: () => [],
     getPerformancesByShowId: () => performances,
     updateConcertPerformances: mockUpdateConcertPerformances,
+    syncGenresForArtist: mockSyncGenresForArtist,
   });
 }
 
@@ -129,6 +137,34 @@ describe('ConcertFormScreen', () => {
     await act(async () => finishSave());
 
     expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [
+      'closes with a separate alert when only the genre copy fails',
+      mockSyncGenresForArtist,
+      ['Concert saved', "The genre wasn't updated on some artists' other performances."],
+      1,
+    ],
+    [
+      'stays open when the save fails',
+      mockUpdateConcertPerformances,
+      ['Save failed', 'Network failed'],
+      0,
+    ],
+  ])('%s', async (_name, failingMock, alert, timesClosed) => {
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    failingMock.mockRejectedValueOnce(new Error('Network failed'));
+    mockConcert([foxPerformance]);
+    const screen = render(tree());
+
+    fireEvent.press(screen.getByTestId('Genre'));
+    await act(async () => {
+      fireEvent.press(screen.getByText('Save Changes'));
+    });
+
+    expect(alertSpy.mock.calls).toEqual([alert]);
+    expect(navigation.goBack).toHaveBeenCalledTimes(timesClosed);
   });
 
   it('shows a message when the concert does not exist', () => {

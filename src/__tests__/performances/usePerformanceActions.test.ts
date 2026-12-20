@@ -815,4 +815,64 @@ describe('usePerformanceActions', () => {
       })
     ).rejects.toThrow('Add at least one performance.');
   });
+
+  describe('when only the catalog update fails', () => {
+    const row = {
+      showName: 'Solo Show',
+      venue: 'Tabernacle',
+      city: 'Atlanta',
+      date: '2026-06-01',
+      billing: '',
+      tags: [],
+      genre: '演歌',
+      subGenre: '',
+    };
+    const shared = { showName: 'New Show', venue: '', city: '', date: '2026-07-01' };
+    const artists = [{ artist: 'Mitski', billing: '', tags: [], genre: '', subGenre: '' }];
+
+    beforeEach(() => {
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+      mockSyncCatalogOptions.mockRejectedValue(new Error('Catalog failed'));
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('still adds and updates performances, concerts, and artists', async () => {
+      const { result } = renderUsePerformanceActions();
+
+      await act(async () => {
+        await expect(result.current.addPerformance(performancePayload)).resolves.toBe(
+          'new-id'
+        );
+        await result.current.updatePerformance('p1', performancePayload);
+        await result.current.addConcertPerformances({ shared, artists });
+        await result.current.updateConcertPerformances(performances[2].showId, {
+          shared,
+          artists,
+        });
+        await result.current.addArtistPerformances({
+          shared: { artist: 'Mitski' },
+          performances: [row],
+        });
+        await result.current.updateArtistPerformances('Lomelda', {
+          shared: { artist: 'Lomelda' },
+          performances: [{ ...row, performanceId: 'p2' }],
+        });
+      });
+
+      expect(mockSyncCatalogOptions).toHaveBeenCalledTimes(6);
+    });
+
+    it('still reports a failed performance save', async () => {
+      mockInsert.mockRejectedValue(new Error('Network failed'));
+      const { result } = renderUsePerformanceActions();
+
+      await expect(result.current.addPerformance(performancePayload)).rejects.toThrow(
+        'Network failed'
+      );
+      expect(mockSyncCatalogOptions).not.toHaveBeenCalled();
+    });
+  });
 });

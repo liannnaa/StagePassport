@@ -15,6 +15,7 @@ import {
 } from '../services/catalogUsageService';
 
 import { syncCatalogOptions as syncCatalogOptionsService } from '../services/catalogSyncService';
+import { syncCatalogAfterSave } from '../services/syncCatalogAfterSave';
 
 import { VenueOption } from '../../venues/types/venue';
 import { venueOptionsRepository } from '../../venues/repository/venueOptionsRepository';
@@ -212,11 +213,11 @@ export function useCatalogActions({
       );
 
       const normalizedTag =
-        tagOption?.normalizedName ?? normalizeCatalogValue(tagId);
+        tagOption?.normalizedName ?? buildTagKey(tagId);
 
       return performances.some((performance) =>
         performance.tags.some(
-          (tag) => normalizeCatalogValue(tag) === normalizedTag
+          (tag) => buildTagKey(tag) === normalizedTag
         )
       );
     },
@@ -234,7 +235,7 @@ export function useCatalogActions({
         subGenre.trim()
       );
 
-      await syncCatalogOptionsService(user.uid, [
+      await syncCatalogAfterSave(user.uid, [
         {
           venue: '',
           city: '',

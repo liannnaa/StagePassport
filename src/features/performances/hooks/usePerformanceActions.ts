@@ -19,7 +19,7 @@ import {
   toPerformanceWithShowId,
 } from '../services/performancePayloadService';
 
-import { syncCatalogOptions as syncCatalogOptionsService } from '../services/catalogSyncService';
+import { syncCatalogAfterSave } from '../services/syncCatalogAfterSave';
 
 type AuthUser = {
   uid: string;
@@ -105,7 +105,7 @@ export function usePerformanceActions({
 
       const id = await performancesRepository.insert(user.uid, performance);
 
-      await syncCatalogOptionsService(user.uid, [
+      await syncCatalogAfterSave(user.uid, [
         {
           venue: performance.venue,
           city: performance.city,
@@ -135,7 +135,7 @@ export function usePerformanceActions({
         updatedPerformance
       );
 
-      await syncCatalogOptionsService(user.uid, [
+      await syncCatalogAfterSave(user.uid, [
         {
           venue: updatedPerformance.venue,
           city: updatedPerformance.city,
@@ -323,7 +323,7 @@ export function usePerformanceActions({
       try {
         await performancesRepository.insertMany(user.uid, performanceRows);
 
-        await syncCatalogOptionsService(
+        await syncCatalogAfterSave(
           user.uid,
           performanceRows.map((row) => ({
             venue: row.venue,
@@ -440,7 +440,7 @@ export function usePerformanceActions({
           performancesRepository.insertMany(user.uid, insertPayloads),
         ]);
 
-        await syncCatalogOptionsService(user.uid, [
+        await syncCatalogAfterSave(user.uid, [
           ...updatePayloads.map((item) => ({
             venue: item.performance.venue,
             city: item.performance.city,
@@ -518,7 +518,7 @@ export function usePerformanceActions({
       try {
         await performancesRepository.insertMany(user.uid, performanceRows);
 
-        await syncCatalogOptionsService(
+        await syncCatalogAfterSave(
           user.uid,
           performanceRows.map((row) => ({
             venue: row.venue,
@@ -629,7 +629,7 @@ export function usePerformanceActions({
           performancesRepository.insertMany(user.uid, insertPayloads),
         ]);
 
-        await syncCatalogOptionsService(user.uid, [
+        await syncCatalogAfterSave(user.uid, [
           ...updatePayloads.map((item) => ({
             venue: item.performance.venue,
             city: item.performance.city,

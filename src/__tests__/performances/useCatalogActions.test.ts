@@ -1,5 +1,6 @@
 import { renderHook, act } from '@testing-library/react-native';
 import { useCatalogActions } from '../../features/performances/hooks/useCatalogActions';
+import { buildTagKey } from '../../features/tags/utils/tagKeys';
 
 const mockInsertVenue = jest.fn();
 const mockDeleteVenue = jest.fn();
@@ -276,6 +277,16 @@ describe('useCatalogActions', () => {
     expect(result.current.isTagOptionInUse('missing')).toBe(false);
   });
 
+  it.each(['R&B', '÷', '演歌'])('counts the tag %s as in use', (name) => {
+    const key = buildTagKey(name);
+    const { result } = renderUseCatalogActions({
+      performances: [{ ...performances[0], tags: [name] }],
+      tagOptions: [{ id: key, name, normalizedName: key }],
+    });
+
+    expect(result.current.isTagOptionInUse(key)).toBe(true);
+  });
+
   it('returns genre and sub-genre helpers', () => {
     const { result } = renderUseCatalogActions();
 
@@ -317,6 +328,22 @@ describe('useCatalogActions', () => {
         tags: [],
       },
     ]);
+  });
+
+  it('ignores a catalog error after copying genres, but reports a failed copy', async () => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const { result } = renderUseCatalogActions();
+
+    mockSyncCatalogOptions.mockRejectedValueOnce(new Error('Catalog failed'));
+    await expect(
+      result.current.syncGenresForArtist('Faye Webster', 'Indie', '')
+    ).resolves.toBeUndefined();
+
+    mockUpdateGenresByArtist.mockRejectedValueOnce(new Error('Copy failed'));
+    await expect(
+      result.current.syncGenresForArtist('Faye Webster', 'Indie', '')
+    ).rejects.toThrow('Copy failed');
+    warnSpy.mockRestore();
   });
 
   it('does not sync genres without a user or artist', async () => {
@@ -534,6 +561,15 @@ describe('useCatalogActions', () => {
     );
 
     expect(mockSyncCatalogOptions).toHaveBeenCalled();
+  });
+
+  it('reports a catalog error when replacing a value', async () => {
+    mockSyncCatalogOptions.mockRejectedValueOnce(new Error('Catalog failed'));
+    const { result } = renderUseCatalogActions();
+
+    await expect(
+      result.current.replaceCatalogValue('billing', 'headliner', { billing: 'Main' })
+    ).rejects.toThrow('Catalog failed');
   });
 
   it('throws when replacing catalog values without a user', async () => {

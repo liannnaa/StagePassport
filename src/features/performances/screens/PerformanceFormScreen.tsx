@@ -290,7 +290,15 @@ export default function PerformanceFormScreen({ route, navigation }: Props) {
         await addPerformance(payload);
       }
 
-      await syncGenresForArtist(artist.trim(), genre.trim(), subGenre.trim());
+      try {
+        await syncGenresForArtist(artist.trim(), genre.trim(), subGenre.trim());
+      } catch {
+        Alert.alert(
+          'Performance saved',
+          "The genre wasn't updated on this artist's other performances."
+        );
+      }
+
       navigation.goBack();
     } catch (error) {
       Alert.alert(

@@ -337,7 +337,14 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
         await addConcertPerformances(payload);
       }
 
-      await syncEditedArtistGenres();
+      try {
+        await syncEditedArtistGenres();
+      } catch {
+        Alert.alert(
+          'Concert saved',
+          "The genre wasn't updated on some artists' other performances."
+        );
+      }
 
       if (navigation.canGoBack()) {
         navigation.goBack();

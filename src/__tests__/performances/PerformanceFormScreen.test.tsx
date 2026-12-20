@@ -772,6 +772,27 @@ describe('PerformanceFormScreen', () => {
     });
   });
 
+  it('closes with a separate alert when only the genre copy fails', async () => {
+    mockSyncGenresForArtist.mockRejectedValueOnce(new Error('Copy failed'));
+
+    const screen = await renderScreen({ mode: 'add' });
+
+    const inputs = getInputs(screen);
+    fireEvent.changeText(inputs[0], 'Faye Webster');
+    fireEvent.changeText(inputs[1], 'Atlanta Show');
+
+    fireEvent.press(screen.getByText('Add Performance'));
+
+    await waitFor(() => {
+      expect(alertSpy).toHaveBeenCalledWith(
+        'Performance saved',
+        "The genre wasn't updated on this artist's other performances."
+      );
+    });
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  });
+
   it('shows save failed alert when updatePerformance rejects in edit mode', async () => {
     mockGetPerformanceById.mockReturnValue({
       id: 'p1',
