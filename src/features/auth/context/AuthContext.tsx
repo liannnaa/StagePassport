@@ -17,6 +17,7 @@ import {
   clearStoredSession,
   saveStoredSession,
 } from '../services/secureSession';
+import { markStartup } from '../../../utils/startupTiming';
 
 type AuthContextValue = {
   user: User | null;
@@ -36,6 +37,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      markStartup('auth ready');
       setUser(nextUser);
 
       if (nextUser) {

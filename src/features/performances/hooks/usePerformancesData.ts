@@ -15,6 +15,8 @@ import { billingsRepository } from '../../billings/repository/billingsRepository
 import { TagOption } from '../../tags/types/tag';
 import { tagsRepository } from '../../tags/repository/tagsRepository';
 
+import { markStartup } from '../../../utils/startupTiming';
+
 type AuthUser = {
   uid: string;
 } | null | undefined;
@@ -127,6 +129,7 @@ export function usePerformancesData(user: AuthUser) {
     const unsubscribePerformances = performancesRepository.subscribe(
       user.uid,
       (items) => {
+        markStartup('live performances');
         setPerformances(items);
         setIsLoading(false);
       },

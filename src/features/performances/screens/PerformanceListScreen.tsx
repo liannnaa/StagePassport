@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import ScreenContainer from '../../../components/ScreenContainer';
@@ -12,6 +12,7 @@ import { usePerformances } from '../context/PerformancesContext';
 import { SortMode } from '../utils/performanceSort';
 import { openAddMenu } from '../utils/openAddMenu';
 import ResultCount from '../components/ResultCount';
+import { markStartup } from '../../../utils/startupTiming';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'PerformanceList'>;
 
@@ -32,6 +33,10 @@ export default function PerformanceListScreen({ navigation }: Props) {
     setSortMode,
     performances,
   } = usePerformances();
+
+  useEffect(() => {
+    if (!isLoading) markStartup('list shown');
+  }, [isLoading]);
 
   if (isLoading) {
     return (
