@@ -77,13 +77,13 @@ function withArtistGenreDefault<T extends { artist: string; genre: string; subGe
 ): T {
   const defaultGenre = getArtistGenreDefault(row.artist);
 
-  if (!defaultGenre) {
+  if (!defaultGenre || row.genre.trim()) {
     return row;
   }
 
   return {
     ...row,
-    genre: row.genre.trim() || defaultGenre.genre,
+    genre: defaultGenre.genre,
     subGenre: row.subGenre.trim() || defaultGenre.subGenre,
   };
 }

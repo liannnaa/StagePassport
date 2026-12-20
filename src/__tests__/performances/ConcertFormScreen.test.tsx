@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, TextInput } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import ConcertFormScreen from '../../features/performances/screens/ConcertFormScreen';
 
@@ -43,10 +43,14 @@ jest.mock('../../features/genres/components/AddSubGenreModal', () => () => null)
 jest.mock('../../features/catalog/components/SearchablePickerField', () => {
   const React = require('react');
   const { Text } = require('react-native');
-  return ({ label, selectedLabel, options, onSelect }: any) =>
+  return ({ label, selectedLabel, options, onSelect, onAddNew }: any) =>
     React.createElement(
       Text,
-      { testID: label, onPress: () => onSelect(options[0]) },
+      {
+        testID: label,
+        onPress: () => onSelect(options[0]),
+        onLongPress: () => onAddNew(options[0].title),
+      },
       selectedLabel
     );
 });
@@ -67,23 +71,32 @@ const foxPerformance = {
   showId,
 };
 
+const artistGenres: Record<string, { genre: string; subGenre: string }> = {
+  'Faye Webster': { genre: 'Indie', subGenre: 'Indie Pop' },
+  'Green Day': { genre: 'Rock', subGenre: 'Punk' },
+};
+
 function mockConcert(performances: unknown[]) {
   mockUsePerformances.mockReturnValue({
     venueOptions: [],
-    genreOptions: [{ id: 'indie', name: 'Indie', normalizedName: 'indie' }],
+    genreOptions: [
+      { id: 'indie', name: 'Indie', normalizedName: 'indie' },
+      { id: 'rock', name: 'Rock', normalizedName: 'rock' },
+    ],
     billingOptions: [],
     tagOptions: [],
-    getSubGenreOptionsByGenreId: () => [],
+    getSubGenreOptionsByGenreId: () => [{ id: 'indie|dream pop', name: 'Dream Pop' }],
     getPerformancesByShowId: () => performances,
     updateConcertPerformances: mockUpdateConcertPerformances,
     syncGenresForArtist: mockSyncGenresForArtist,
+    getArtistGenreDefault: (artistName: string) => artistGenres[artistName],
   });
 }
 
-function tree() {
+function tree(params: object = { mode: 'edit', showId }) {
   return (
     <ConcertFormScreen
-      route={{ key: '1', name: 'ConcertForm', params: { mode: 'edit', showId } } as any}
+      route={{ key: '1', name: 'ConcertForm', params } as any}
       navigation={navigation as any}
     />
   );
@@ -165,6 +178,71 @@ describe('ConcertFormScreen', () => {
 
     expect(alertSpy.mock.calls).toEqual([alert]);
     expect(navigation.goBack).toHaveBeenCalledTimes(timesClosed);
+  });
+
+  describe('genre autofill', () => {
+    function genreAndSubGenre(screen: ReturnType<typeof render>) {
+      return ['Genre', 'Sub-Genre'].map((label) => screen.getByTestId(label).props.children);
+    }
+
+    function changeArtist(screen: ReturnType<typeof render>, artist: string) {
+      fireEvent.changeText(screen.UNSAFE_getAllByType(TextInput)[1], artist);
+    }
+
+    it("changes to the new artist's genre and sub-genre", () => {
+      mockConcert([]);
+      const screen = render(tree({ mode: 'add' }));
+
+      changeArtist(screen, 'Faye Webster');
+      expect(genreAndSubGenre(screen)).toEqual(['Indie', 'Indie Pop']);
+      changeArtist(screen, 'Green Day');
+
+      expect(genreAndSubGenre(screen)).toEqual(['Rock', 'Punk']);
+    });
+
+    it('clears both when the new artist has no genre', () => {
+      mockConcert([]);
+      const screen = render(tree({ mode: 'add' }));
+
+      changeArtist(screen, 'Faye Webster');
+      changeArtist(screen, 'Nobody');
+
+      expect(genreAndSubGenre(screen)).toEqual(['', '']);
+    });
+
+    it('keeps a genre chosen by hand', () => {
+      mockConcert([]);
+      const screen = render(tree({ mode: 'add' }));
+
+      fireEvent.press(screen.getByTestId('Genre'));
+      changeArtist(screen, 'Green Day');
+
+      expect(genreAndSubGenre(screen)).toEqual(['Indie', '']);
+    });
+
+    it.each([
+      ['genre', 'Genre', ['Indie', '']],
+      ['sub-genre', 'Sub-Genre', ['Indie', 'Dream Pop']],
+    ])('keeps an existing %s picked through "add new"', (_name, label, expected) => {
+      jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      mockConcert([]);
+      const screen = render(tree({ mode: 'add' }));
+
+      changeArtist(screen, 'Faye Webster');
+      fireEvent(screen.getByTestId(label), 'longPress');
+      changeArtist(screen, 'Green Day');
+
+      expect(genreAndSubGenre(screen)).toEqual(expected);
+    });
+
+    it('keeps a saved genre when the new artist has none', () => {
+      mockConcert([{ ...foxPerformance, genre: 'Rock', subGenre: 'Punk' }]);
+      const screen = render(tree());
+
+      changeArtist(screen, 'Nobody');
+
+      expect(genreAndSubGenre(screen)).toEqual(['Rock', 'Punk']);
+    });
   });
 
   it('shows a message when the concert does not exist', () => {

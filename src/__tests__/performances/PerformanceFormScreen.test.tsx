@@ -25,10 +25,12 @@ const mockFindMatchingPerformanceByShow = jest.fn<
   [Performance[], Performance | undefined, { showName: string; date: string }]
 >();
 
-const mockFindMatchingPerformanceByArtist = jest.fn<
-  Performance | undefined,
-  [Performance[], string | undefined, string]
+const mockGetArtistGenreDefault = jest.fn<
+  { genre: string; subGenre: string } | undefined,
+  [string]
 >();
+
+let mockPerformances: Performance[] = [];
 
 const navigation = {
   goBack: jest.fn(),
@@ -357,22 +359,9 @@ jest.mock('../../features/venues/utils/venueMatching', () => ({
     ),
 }));
 
-jest.mock('../../features/genres/utils/artistGenreMatching', () => ({
-  findMatchingPerformanceByArtist: (
-    performances: Performance[],
-    currentPerformanceId: string | undefined,
-    artist: string
-  ) =>
-    mockFindMatchingPerformanceByArtist(
-      performances,
-      currentPerformanceId,
-      artist
-    ),
-}));
-
 jest.mock('../../features/performances/context/PerformancesContext', () => ({
   usePerformances: () => ({
-    performances: [],
+    performances: mockPerformances,
 
     venueOptions: [
       {
@@ -388,6 +377,11 @@ jest.mock('../../features/performances/context/PerformancesContext', () => ({
         id: 'indie',
         name: 'Indie',
         normalizedName: 'indie',
+      },
+      {
+        id: 'rock',
+        name: 'Rock',
+        normalizedName: 'rock',
       },
     ],
 
@@ -422,6 +416,7 @@ jest.mock('../../features/performances/context/PerformancesContext', () => ({
     updateConcertPerformances: mockUpdateConcertPerformances,
 
     syncGenresForArtist: mockSyncGenresForArtist,
+    getArtistGenreDefault: (artistName: string) => mockGetArtistGenreDefault(artistName),
 
     getPerformanceById: mockGetPerformanceById,
 
@@ -444,7 +439,7 @@ describe('PerformanceFormScreen', () => {
       },
     ]);
     mockFindMatchingPerformanceByShow.mockReturnValue(undefined);
-    mockFindMatchingPerformanceByArtist.mockReturnValue(undefined);
+    mockGetArtistGenreDefault.mockReturnValue(undefined);
   });
 
   function getInputs(screen: ReturnType<typeof render>) {
@@ -474,11 +469,7 @@ describe('PerformanceFormScreen', () => {
       );
     });
 
-    expect(mockSyncGenresForArtist).toHaveBeenCalledWith(
-      'Faye Webster',
-      '',
-      ''
-    );
+    expect(mockSyncGenresForArtist).not.toHaveBeenCalled();
     expect(navigation.goBack).toHaveBeenCalled();
   });
 
@@ -606,19 +597,7 @@ describe('PerformanceFormScreen', () => {
   });
 
   it('prefills genre and sub-genre when a matching artist exists', async () => {
-    mockFindMatchingPerformanceByArtist.mockReturnValue({
-      id: 'existing-artist-1',
-      artist: 'Faye Webster',
-      venue: '',
-      city: '',
-      date: '04-20-26',
-      billing: '',
-      tags: [],
-      genre: 'Indie',
-      subGenre: 'Indie Pop',
-      showId: 'older-show-04-20-26',
-      showName: 'Older Show',
-    });
+    mockGetArtistGenreDefault.mockReturnValue({ genre: 'Indie', subGenre: 'Indie Pop' });
 
     const screen = await renderScreen({ mode: 'add' });
 
@@ -781,6 +760,7 @@ describe('PerformanceFormScreen', () => {
     fireEvent.changeText(inputs[0], 'Faye Webster');
     fireEvent.changeText(inputs[1], 'Atlanta Show');
 
+    fireEvent.press(screen.getByText('Select Genre'));
     fireEvent.press(screen.getByText('Add Performance'));
 
     await waitFor(() => {
@@ -868,20 +848,6 @@ describe('PerformanceFormScreen', () => {
   });
 
   it('does not prefill genre when matching artist has no genre', async () => {
-    mockFindMatchingPerformanceByArtist.mockReturnValue({
-      id: 'existing-artist-1',
-      artist: 'Faye Webster',
-      venue: '',
-      city: '',
-      date: '04-20-26',
-      billing: '',
-      tags: [],
-      genre: '',
-      subGenre: '',
-      showId: 'older-show-04-20-26',
-      showName: 'Older Show',
-    });
-
     const screen = await renderScreen({ mode: 'add' });
 
     const inputs = getInputs(screen);
@@ -936,6 +902,100 @@ describe('PerformanceFormScreen', () => {
         'Save failed',
         'Something went wrong.'
       );
+    });
+  });
+
+  describe('genre autofill', () => {
+    const savedRockShow = {
+      id: 'p1',
+      artist: 'Mitski',
+      venue: '',
+      city: '',
+      date: '04-21-26',
+      billing: '',
+      tags: [],
+      genre: 'Rock',
+      subGenre: 'Punk',
+      showId: 'mitski-live|04-21-26||',
+      showName: 'Mitski Live',
+    };
+
+    afterEach(() => {
+      mockPerformances = [];
+    });
+
+    beforeEach(() => {
+      mockPerformances = [
+        { ...savedRockShow, id: 'p2', genre: 'Indie', subGenre: 'Indie Pop' },
+        savedRockShow,
+        { ...savedRockShow, id: 'p3', artist: 'Faye Webster', genre: 'Indie', subGenre: 'Indie Pop' },
+        { ...savedRockShow, id: 'p4', artist: 'Green Day' },
+      ];
+      mockGetSubGenreOptionsByGenreId.mockReturnValue([
+        { id: 'indie|indie pop', genreId: 'indie', name: 'Indie Pop', normalizedKey: 'indie|indie pop' },
+        { id: 'rock|punk', genreId: 'rock', name: 'Punk', normalizedKey: 'rock|punk' },
+      ]);
+      mockGetArtistGenreDefault.mockImplementation(
+        (artistName) =>
+          ({
+            'Faye Webster': { genre: 'Indie', subGenre: 'Indie Pop' },
+            'Green Day': { genre: 'Rock', subGenre: 'Punk' },
+            Mitski: { genre: 'Indie', subGenre: 'Indie Pop' },
+          })[artistName]
+      );
+    });
+
+    it("changes to the new artist's genre and sub-genre", async () => {
+      const screen = await renderScreen({ mode: 'add' });
+      const artistInput = getInputs(screen)[0];
+
+      fireEvent.changeText(artistInput, 'Faye Webster');
+      expect(screen.getByText('Indie')).toBeTruthy();
+      fireEvent.changeText(artistInput, 'Green Day');
+
+      expect(screen.getByText('Rock')).toBeTruthy();
+      expect(screen.getByText('Punk')).toBeTruthy();
+    });
+
+    it('clears both when the new artist has no genre', async () => {
+      const screen = await renderScreen({ mode: 'add' });
+      const artistInput = getInputs(screen)[0];
+
+      fireEvent.changeText(artistInput, 'Faye Webster');
+      fireEvent.changeText(artistInput, 'Nobody');
+
+      expect(screen.getByText('Choose or add a genre')).toBeTruthy();
+      expect(screen.getByText('Select a genre first')).toBeTruthy();
+    });
+
+    it('keeps a genre chosen by hand when the artist changes', async () => {
+      const screen = await renderScreen({ mode: 'add' });
+
+      fireEvent.press(screen.getByText('Select Genre'));
+      fireEvent.changeText(getInputs(screen)[0], 'Green Day');
+
+      expect(screen.getByText('Indie')).toBeTruthy();
+    });
+
+    it("opens a saved performance with its own genre, not the artist's other one", async () => {
+      mockGetPerformanceById.mockReturnValue(savedRockShow);
+
+      const screen = await renderScreen({ mode: 'edit', performanceId: 'p1' });
+
+      expect(screen.getByText('Rock')).toBeTruthy();
+      expect(screen.getByText('Punk')).toBeTruthy();
+    });
+
+    it("copies a cleared genre to the artist's other performances", async () => {
+      mockGetPerformanceById.mockReturnValue(savedRockShow);
+      const screen = await renderScreen({ mode: 'edit', performanceId: 'p1' });
+
+      fireEvent.press(screen.getByText('Clear Genre'));
+      fireEvent.press(screen.getByText('Save Changes'));
+
+      await waitFor(() => {
+        expect(mockSyncGenresForArtist).toHaveBeenCalledWith('Mitski', '', '');
+      });
     });
   });
 

@@ -17,6 +17,7 @@ import PickerField from '../../../components/PickerField';
 import { RootStackParamList } from '../../../navigation/types';
 import { usePerformances } from '../context/PerformancesContext';
 import { formatStoredDate, parseStoredDate } from '../utils/dates';
+import { getGenreAfterArtistChange } from '../utils/genreAutofill';
 import { colors, radius, spacing } from '../../../theme/tokens';
 
 import SearchablePickerField, {
@@ -30,7 +31,6 @@ import AddGenreModal from '../../genres/components/AddGenreModal';
 import AddSubGenreModal from '../../genres/components/AddSubGenreModal';
 
 import { findMatchingPerformanceByShow } from '../../venues/utils/venueMatching';
-import { findMatchingPerformanceByArtist } from '../../genres/utils/artistGenreMatching';
 
 import FormField from '../components/FormField';
 import TagMultiSelectField from '../../tags/components/TagMultiSelectField';
@@ -54,6 +54,7 @@ export default function PerformanceFormScreen({ route, navigation }: Props) {
     addSubGenreOption,
     addPerformance,
     syncGenresForArtist,
+    getArtistGenreDefault,
     getPerformanceById,
     billingOptions,
     addBillingOption,
@@ -100,6 +101,7 @@ export default function PerformanceFormScreen({ route, navigation }: Props) {
   const [tags, setTags] = useState<string[]>(initialValues.tags);
   const [genre, setGenre] = useState(initialValues.genre);
   const [subGenre, setSubGenre] = useState(initialValues.subGenre);
+  const [genreWasEdited, setGenreWasEdited] = useState(false);
   const [showName, setShowName] = useState(initialValues.showName);
   const [selectedGenreId, setSelectedGenreId] = useState<string | null>(null);
 
@@ -168,20 +170,31 @@ export default function PerformanceFormScreen({ route, navigation }: Props) {
     }
   }, [genre, subGenre, genreOptions, getSubGenreOptionsByGenreId]);
 
-  useEffect(() => {
-    if (!artist.trim()) return;
-
-    const matched = findMatchingPerformanceByArtist(
-      performances,
-      existingPerformance?.id,
-      artist
+  function handleArtistChange(artistName: string) {
+    const next = getGenreAfterArtistChange(
+      { genre, subGenre, genreWasEdited },
+      artistName,
+      getArtistGenreDefault(artistName),
+      existingPerformance
     );
 
-    if (matched && matched.genre.trim()) {
-      setGenre(matched.genre);
-      setSubGenre(matched.subGenre ?? '');
-    }
-  }, [artist, performances, existingPerformance?.id]);
+    setArtist(artistName);
+    setGenre(next.genre);
+    setSubGenre(next.subGenre);
+    setGenreWasEdited(next.genreWasEdited);
+  }
+
+  function chooseGenre(name: string, id: string | null) {
+    setGenre(name);
+    setSelectedGenreId(id);
+    setSubGenre('');
+    setGenreWasEdited(true);
+  }
+
+  function chooseSubGenre(name: string) {
+    setSubGenre(name);
+    setGenreWasEdited(true);
+  }
 
   function openDatePicker() {
     setDraftDate(date);
@@ -291,7 +304,9 @@ export default function PerformanceFormScreen({ route, navigation }: Props) {
       }
 
       try {
-        await syncGenresForArtist(artist.trim(), genre.trim(), subGenre.trim());
+        if (genre.trim() || genreWasEdited) {
+          await syncGenresForArtist(artist.trim(), genre.trim(), subGenre.trim());
+        }
       } catch {
         Alert.alert(
           'Performance saved',
@@ -351,7 +366,7 @@ export default function PerformanceFormScreen({ route, navigation }: Props) {
       onRightActionPress={() => navigation.navigate('ManageCatalog')}
     >
       <AppScrollView contentContainerStyle={styles.container}>
-        <FormField label="Artist *" value={artist} onChangeText={setArtist} />
+        <FormField label="Artist *" value={artist} onChangeText={handleArtistChange} />
 
         <FormField label="Show Name *" value={showName} onChangeText={setShowName} />
 
@@ -501,15 +516,9 @@ export default function PerformanceFormScreen({ route, navigation }: Props) {
             const selected = genreOptions.find((item) => item.id === option.id);
             if (!selected) return;
 
-            setGenre(selected.name);
-            setSelectedGenreId(selected.id);
-            setSubGenre('');
+            chooseGenre(selected.name, selected.id);
           }}
-          onClear={() => {
-            setGenre('');
-            setSelectedGenreId(null);
-            setSubGenre('');
-          }}
+          onClear={() => chooseGenre('', null)}
           onAddNew={(searchText) => {
             const trimmed = searchText.trim();
 
@@ -523,20 +532,14 @@ export default function PerformanceFormScreen({ route, navigation }: Props) {
 
             if (existing) {
               Alert.alert('Using existing option');
-              setGenre(existing.title);
-              setSelectedGenreId(existing.id);
-              setSubGenre('');
+              chooseGenre(existing.title, existing.id);
               return;
             }
 
             addDirectly({
               value: trimmed,
               addOption: addGenreOption,
-              onSuccess: (added) => {
-                setGenre(added.name);
-                setSelectedGenreId(added.id);
-                setSubGenre('');
-              },
+              onSuccess: (added) => chooseGenre(added.name, added.id),
               errorTitle: 'Unable to add genre',
             });
           }}
@@ -550,9 +553,9 @@ export default function PerformanceFormScreen({ route, navigation }: Props) {
           disabled={!selectedGenreId}
           onSelect={(option) => {
             const selected = availableSubGenreOptions.find((item) => item.id === option.id);
-            if (selected) setSubGenre(selected.name);
+            if (selected) chooseSubGenre(selected.name);
           }}
-          onClear={() => setSubGenre('')}
+          onClear={() => chooseSubGenre('')}
           onAddNew={(searchText) => {
             if (!selectedGenreId) return;
 
@@ -568,14 +571,14 @@ export default function PerformanceFormScreen({ route, navigation }: Props) {
 
             if (existing) {
               Alert.alert('Using existing option');
-              setSubGenre(existing.title);
+              chooseSubGenre(existing.title);
               return;
             }
 
             addDirectly({
               value: trimmed,
               addOption: (name) => addSubGenreOption(selectedGenreId, genre, name),
-              onSuccess: (added) => setSubGenre(added.name),
+              onSuccess: (added) => chooseSubGenre(added.name),
               errorTitle: 'Unable to add sub-genre',
             });
           }}
@@ -677,18 +680,14 @@ export default function PerformanceFormScreen({ route, navigation }: Props) {
 
           if (existing) {
             Alert.alert('Using existing option');
-            setGenre(existing.title);
-            setSelectedGenreId(existing.id);
-            setSubGenre('');
+            chooseGenre(existing.title, existing.id);
             setIsAddGenreModalVisible(false);
             return;
           }
 
           try {
             const added = await addGenreOption(newGenreName);
-            setGenre(added.name);
-            setSelectedGenreId(added.id);
-            setSubGenre('');
+            chooseGenre(added.name, added.id);
             setIsAddGenreModalVisible(false);
           } catch (error) {
             Alert.alert(
@@ -711,14 +710,14 @@ export default function PerformanceFormScreen({ route, navigation }: Props) {
 
           if (existing) {
             Alert.alert('Using existing option');
-            setSubGenre(existing.title);
+            chooseSubGenre(existing.title);
             setIsAddSubGenreModalVisible(false);
             return;
           }
 
           try {
             const added = await addSubGenreOption(selectedGenreId, genre, newSubGenreName);
-            setSubGenre(added.name);
+            chooseSubGenre(added.name);
             setIsAddSubGenreModalVisible(false);
           } catch (error) {
             Alert.alert(

@@ -21,6 +21,7 @@ import { RootStackParamList } from '../../../navigation/types';
 import { usePerformances } from '../context/PerformancesContext';
 import { getArtistDisplayName } from '../utils/artistName';
 import { formatStoredDate, parseStoredDate } from '../utils/dates';
+import { getGenreAfterArtistChange } from '../utils/genreAutofill';
 import { colors, radius, spacing } from '../../../theme/tokens';
 import FormField from '../components/FormField';
 import TagMultiSelectField from '../../tags/components/TagMultiSelectField';
@@ -51,6 +52,7 @@ type ArtistPerformanceRow = {
   genre: string;
   subGenre: string;
   selectedGenreId: string | null;
+  genreWasEdited: boolean;
 };
 
 function createEmptyRow(): ArtistPerformanceRow {
@@ -70,6 +72,7 @@ function createEmptyRow(): ArtistPerformanceRow {
     genre: '',
     subGenre: '',
     selectedGenreId: null,
+    genreWasEdited: false,
   };
 }
 
@@ -128,6 +131,8 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
                       option.name.toLowerCase() ===
                       performance.genre.trim().toLowerCase()
                   )?.id ?? null,
+                // Renaming an artist keeps the genres already saved.
+                genreWasEdited: Boolean(performance.genre.trim()),
               };
             })
           : [createEmptyRow()],
@@ -236,25 +241,18 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
     setArtist(value);
 
     const defaultGenre = getArtistGenreDefault(value);
-    if (!defaultGenre) return;
 
     setRows((current) =>
       current.map((row) => {
-        if (row.genre.trim()) return row;
+        const next = getGenreAfterArtistChange(row, value, defaultGenre);
 
         const selectedGenreId =
           genreOptions.find(
             (option) =>
-              option.name.trim().toLowerCase() ===
-              defaultGenre.genre.trim().toLowerCase()
+              option.name.trim().toLowerCase() === next.genre.trim().toLowerCase()
           )?.id ?? null;
 
-        return {
-          ...row,
-          genre: defaultGenre.genre,
-          subGenre: row.subGenre.trim() || defaultGenre.subGenre,
-          selectedGenreId,
-        };
+        return { ...row, ...next, selectedGenreId };
       })
     );
   }
@@ -590,6 +588,7 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
                     genre: selected.name,
                     selectedGenreId: selected.id,
                     subGenre: '',
+                    genreWasEdited: true,
                   });
                 }}
                 onClear={() =>
@@ -597,6 +596,7 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
                     genre: '',
                     selectedGenreId: null,
                     subGenre: '',
+                    genreWasEdited: true,
                   })
                 }
                 onAddNew={(searchText) => {
@@ -615,6 +615,7 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
                       genre: existing.title,
                       selectedGenreId: existing.id,
                       subGenre: '',
+                      genreWasEdited: true,
                     });
                     return;
                   }
@@ -627,6 +628,7 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
                         genre: added.name,
                         selectedGenreId: added.id,
                         subGenre: '',
+                        genreWasEdited: true,
                       }),
                     errorTitle: 'Unable to add genre',
                   });
@@ -649,9 +651,9 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
                   );
                   if (!selected) return;
 
-                  updateRow(row.id, { subGenre: selected.name });
+                  updateRow(row.id, { subGenre: selected.name, genreWasEdited: true });
                 }}
-                onClear={() => updateRow(row.id, { subGenre: '' })}
+                onClear={() => updateRow(row.id, { subGenre: '', genreWasEdited: true })}
                 onAddNew={(searchText) => {
                   if (!row.selectedGenreId) return;
 
@@ -666,7 +668,7 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
                   const existing = findExistingOption(subGenrePickerOptions, trimmed);
                   if (existing) {
                     Alert.alert('Using existing option');
-                    updateRow(row.id, { subGenre: existing.title });
+                    updateRow(row.id, { subGenre: existing.title, genreWasEdited: true });
                     return;
                   }
 
@@ -677,6 +679,7 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
                     onSuccess: (added) =>
                       updateRow(row.id, {
                         subGenre: added.name,
+                        genreWasEdited: true,
                       }),
                     errorTitle: 'Unable to add sub-genre',
                   });
@@ -867,6 +870,7 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
                 genre: existing.title,
                 selectedGenreId: existing.id,
                 subGenre: '',
+                genreWasEdited: true,
               });
             }
 
@@ -883,6 +887,7 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
                 genre: added.name,
                 selectedGenreId: added.id,
                 subGenre: '',
+                genreWasEdited: true,
               });
             }
 
@@ -924,6 +929,7 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
 
             updateRow(activeRow.id, {
               subGenre: existing.title,
+              genreWasEdited: true,
             });
 
             setIsAddSubGenreModalVisible(false);
@@ -940,6 +946,7 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
 
             updateRow(activeRow.id, {
               subGenre: added.name,
+              genreWasEdited: true,
             });
 
             setIsAddSubGenreModalVisible(false);

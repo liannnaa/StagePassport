@@ -316,6 +316,39 @@ describe('usePerformanceActions', () => {
     ]);
   });
 
+  it.each([
+    ['a new concert', 'add'],
+    ['a saved concert', 'update'],
+  ])("does not add the artist's old sub-genre to a different genre on %s", async (_name, mode) => {
+    const { result } = renderUsePerformanceActions();
+    const { showId, showName, venue, city, date } = performances[0];
+    const payload = {
+      shared: { showName, venue, city, date },
+      artists: [
+        {
+          performanceId: mode === 'update' ? performances[0].id : undefined,
+          artist: 'Faye Webster',
+          billing: '',
+          tags: [],
+          genre: 'Jazz',
+          subGenre: '',
+        },
+      ],
+    };
+
+    await act(async () => {
+      if (mode === 'add') {
+        await result.current.addConcertPerformances(payload);
+      } else {
+        await result.current.updateConcertPerformances(showId, payload);
+      }
+    });
+
+    expect(mockSyncCatalogOptions).toHaveBeenCalledWith('user-1', [
+      expect.objectContaining({ genre: 'Jazz', subGenre: '' }),
+    ]);
+  });
+
   it('blocks duplicate concert rows that already exist', async () => {
     const { result } = renderUsePerformanceActions();
 

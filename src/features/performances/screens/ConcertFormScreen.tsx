@@ -20,6 +20,7 @@ import AddVenueModal from '../../venues/components/AddVenueModal';
 import { RootStackParamList } from '../../../navigation/types';
 import { usePerformances } from '../context/PerformancesContext';
 import { formatStoredDate, parseStoredDate } from '../utils/dates';
+import { getGenreAfterArtistChange } from '../utils/genreAutofill';
 import { colors, radius, spacing } from '../../../theme/tokens';
 import FormField from '../components/FormField';
 import TagMultiSelectField from '../../tags/components/TagMultiSelectField';
@@ -235,16 +236,18 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
       current.map((row) => {
         if (row.id !== rowId) return row;
 
-        const nextGenre = row.genre.trim() || defaultGenre?.genre || '';
-        const nextSubGenre = row.subGenre.trim() || defaultGenre?.subGenre || '';
+        const next = getGenreAfterArtistChange(
+          row,
+          artistName,
+          defaultGenre,
+          existingPerformances.find((item) => item.id === row.performanceId)
+        );
 
         return {
           ...row,
+          ...next,
           artist: artistName,
-          genre: nextGenre,
-          subGenre: nextSubGenre,
-          selectedGenreId: getGenreIdByName(nextGenre),
-          genreWasEdited: row.genreWasEdited,
+          selectedGenreId: getGenreIdByName(next.genre),
         };
       })
     );
@@ -635,6 +638,7 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
                       genre: existing.title,
                       selectedGenreId: existing.id,
                       subGenre: '',
+                      genreWasEdited: true,
                     });
                     return;
                   }
@@ -647,6 +651,7 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
                         genre: added.name,
                         selectedGenreId: added.id,
                         subGenre: '',
+                        genreWasEdited: true,
                       }),
                     errorTitle: 'Unable to add genre',
                   });
@@ -692,7 +697,7 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
                   const existing = findExistingOption(subGenrePickerOptions, trimmed);
                   if (existing) {
                     Alert.alert('Using existing option');
-                    updateRow(row.id, { subGenre: existing.title });
+                    updateRow(row.id, { subGenre: existing.title, genreWasEdited: true });
                     return;
                   }
 
