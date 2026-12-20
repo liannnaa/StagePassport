@@ -589,6 +589,10 @@ describe('PerformancesContext', () => {
   });
 
   it('does nothing when syncGenresForArtist is called with a blank artist name', async () => {
+    mockPerformancesSubscribe.mockImplementation((_uid, onData) => {
+      onData([]);
+      return jest.fn();
+    });
     const contextValue = await renderProviderAndGetContext();
 
     await contextValue.syncGenresForArtist('   ', 'Indie', 'Indie Pop');
@@ -954,6 +958,77 @@ describe('PerformancesContext', () => {
 
         expect(mockPerformancesUpdateShowIds).toHaveBeenCalledTimes(1);
         expect(shownIds()).toEqual(['p1']);
+      });
+    });
+
+    describe('catalog repair', () => {
+      const budokan = { venue: '日本武道館', city: '東京', genre: '', subGenre: '' };
+      const performance = makePerformance({
+        ...budokan,
+        showId: 'atlanta-show|04-21-26|日本武道館|東京',
+      });
+      const catalogSubscribes = [
+        mockVenueSubscribe,
+        mockGenresSubscribe,
+        mockSubGenresSubscribe,
+        mockBillingsSubscribe,
+        mockTagsSubscribe,
+      ];
+
+      function emitCatalog(subscribes = catalogSubscribes, fromCache = false) {
+        return act(async () =>
+          subscribes.forEach((subscribe) => subscribe.mock.lastCall![1]([], fromCache))
+        );
+      }
+
+      it('waits for every collection, then repairs once', async () => {
+        await renderProvider();
+        await emitPerformances([performance], false);
+        await emitCatalog(catalogSubscribes, true);
+        await emitCatalog(catalogSubscribes.slice(1));
+
+        expect(mockVenueInsert).not.toHaveBeenCalled();
+
+        await emitCatalog([mockVenueSubscribe]);
+
+        expect(mockVenueInsert.mock.calls).toEqual([['user-1', '日本武道館', '東京']]);
+
+        await emitCatalog();
+        await emitPerformances([performance], false);
+
+        expect(mockVenueInsert).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not retry in a loop after a failure', async () => {
+        const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+        mockVenueInsert.mockRejectedValue(new Error('denied'));
+        await renderProvider();
+        await emitPerformances([performance], false);
+        await emitCatalog();
+        await emitCatalog();
+
+        expect(mockVenueInsert).toHaveBeenCalledTimes(1);
+        expect(shownIds()).toEqual(['p1']);
+        warnSpy.mockRestore();
+      });
+
+      it("never writes one user's catalog to another, and still repairs the next user", async () => {
+        const view = await renderProvider();
+        await emitPerformances([performance], false);
+        await emitCatalog(catalogSubscribes.slice(1));
+        await emitCatalog([mockVenueSubscribe]);
+        mockVenueInsert.mockClear();
+
+        mockUseAuth.mockReturnValue({ user: { uid: 'user-2' } });
+        view.rerender(tree());
+        await act(async () => {});
+
+        expect(mockVenueInsert).not.toHaveBeenCalled();
+
+        await emitPerformances([performance], false);
+        await emitCatalog();
+
+        expect(mockVenueInsert.mock.calls).toEqual([['user-2', '日本武道館', '東京']]);
       });
     });
   });

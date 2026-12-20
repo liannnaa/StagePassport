@@ -21,6 +21,8 @@ import {
   saveCachedItems,
 } from '../services/performancesCache';
 
+import { repairCatalog } from '../services/catalogRepairService';
+
 import { findShowIdFixes } from '../utils/showId';
 
 import { markStartup } from '../../../utils/startupTiming';
@@ -98,6 +100,7 @@ export function usePerformancesData(
   const isConfirmed = Boolean(user);
   const syncsRef = useRef<CollectionSync[]>([]);
   const showIdFixFailedRef = useRef(false);
+  const catalogRepairStartedRef = useRef(false);
 
   const [performances, setPerformances] = useState<Performance[]>([]);
   const [venueOptions, setVenueOptions] = useState<VenueOption[]>([]);
@@ -107,6 +110,8 @@ export function usePerformancesData(
   const [tagOptions, setTagOptions] = useState<TagOption[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSynced, setIsSynced] = useState(false);
+  // Holds the user ID once all of that user's collections have synced.
+  const [fullySyncedUserId, setFullySyncedUserId] = useState<string | null>(null);
 
   const clearData = useCallback(() => {
     setPerformances([]);
@@ -117,6 +122,7 @@ export function usePerformancesData(
     setTagOptions([]);
     setIsLoading(false);
     setIsSynced(false);
+    setFullySyncedUserId(null);
   }, []);
 
   const refreshPerformances = useCallback(async () => {
@@ -200,10 +206,17 @@ export function usePerformancesData(
   useEffect(() => {
     clearData();
     showIdFixFailedRef.current = false;
+    catalogRepairStartedRef.current = false;
 
     if (!userId) return;
 
     setIsLoading(true);
+
+    const liveCollections = new Set<CachedCollection>();
+    const markLive = (collection: CachedCollection) => {
+      liveCollections.add(collection);
+      if (liveCollections.size === syncs.length) setFullySyncedUserId(userId);
+    };
 
     const syncs = [
       createCollectionSync(userId, 'performances', performancesRepository.subscribe, {
@@ -214,23 +227,29 @@ export function usePerformancesData(
         onLive: () => {
           markStartup('live performances');
           setIsSynced(true);
+          markLive('performances');
         },
         onError: () => setIsLoading(false),
       }),
       createCollectionSync(userId, 'venues', venueOptionsRepository.subscribe, {
         onItems: setVenueOptions,
+        onLive: () => markLive('venues'),
       }),
       createCollectionSync(userId, 'genres', genresRepository.subscribeGenres, {
         onItems: setGenreOptions,
+        onLive: () => markLive('genres'),
       }),
       createCollectionSync(userId, 'subGenres', genresRepository.subscribeSubGenres, {
         onItems: setSubGenreOptions,
+        onLive: () => markLive('subGenres'),
       }),
       createCollectionSync(userId, 'billings', billingsRepository.subscribe, {
         onItems: setBillingOptions,
+        onLive: () => markLive('billings'),
       }),
       createCollectionSync(userId, 'tags', tagsRepository.subscribe, {
         onItems: setTagOptions,
+        onLive: () => markLive('tags'),
       }),
     ];
 
@@ -259,6 +278,30 @@ export function usePerformancesData(
       showIdFixFailedRef.current = true;
     });
   }, [user, isSynced, performances]);
+
+  useEffect(() => {
+    // After switching accounts, the previous user's data is still here for one render.
+    if (!user || fullySyncedUserId !== user.uid || catalogRepairStartedRef.current) return;
+
+    catalogRepairStartedRef.current = true;
+
+    repairCatalog(user.uid, performances, {
+      venueOptions,
+      genreOptions,
+      subGenreOptions,
+      billingOptions,
+      tagOptions,
+    }).catch((error) => console.warn('Catalog repair failed.', error));
+  }, [
+    user,
+    fullySyncedUserId,
+    performances,
+    venueOptions,
+    genreOptions,
+    subGenreOptions,
+    billingOptions,
+    tagOptions,
+  ]);
 
   return {
     performances,
