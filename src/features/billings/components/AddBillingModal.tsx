@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Alert, StyleSheet, View } from 'react-native';
 import AppTextInput from '../../../components/AppTextInput';
 import TopSheetModal from '../../../components/TopSheetModal';
 import { colors, radius, spacing } from '../../../theme/tokens';
@@ -8,7 +8,7 @@ type AddBillingModalProps = {
   visible: boolean;
   initialBillingName?: string;
   onClose: () => void;
-  onSave: (billingName: string) => void;
+  onSave: (billingName: string) => void | Promise<void>;
 };
 
 export default function AddBillingModal({
@@ -18,9 +18,11 @@ export default function AddBillingModal({
   onSave,
 }: AddBillingModalProps) {
   const [billingName, setBillingName] = useState(initialBillingName);
+  const isSaving = useRef(false);
 
   useEffect(() => {
     if (visible) {
+      isSaving.current = false;
       setBillingName(initialBillingName);
     }
   }, [visible, initialBillingName]);
@@ -30,10 +32,22 @@ export default function AddBillingModal({
     onClose();
   }
 
-  function handleSave() {
-    if (!billingName.trim()) return;
-    onSave(billingName.trim());
-    setBillingName(initialBillingName);
+  async function handleSave() {
+    if (isSaving.current) return;
+
+    const trimmedName = billingName.trim();
+
+    if (!trimmedName) {
+      Alert.alert('Missing required fields', 'Billing name is required.');
+      return;
+    }
+
+    isSaving.current = true;
+    try {
+      await onSave(trimmedName);
+    } finally {
+      isSaving.current = false;
+    }
   }
 
   return (

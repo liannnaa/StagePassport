@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Alert, StyleSheet, View } from 'react-native';
 import AppTextInput from '../../../components/AppTextInput';
 import TopSheetModal from '../../../components/TopSheetModal';
 import { colors, radius, spacing } from '../../../theme/tokens';
@@ -8,7 +8,7 @@ type AddGenreModalProps = {
   visible: boolean;
   initialGenreName?: string;
   onClose: () => void;
-  onSave: (genreName: string) => void;
+  onSave: (genreName: string) => void | Promise<void>;
 };
 
 export default function AddGenreModal({
@@ -18,9 +18,11 @@ export default function AddGenreModal({
   onSave,
 }: AddGenreModalProps) {
   const [genreName, setGenreName] = useState(initialGenreName);
+  const isSaving = useRef(false);
 
   useEffect(() => {
     if (visible) {
+      isSaving.current = false;
       setGenreName(initialGenreName);
     }
   }, [visible, initialGenreName]);
@@ -30,10 +32,22 @@ export default function AddGenreModal({
     onClose();
   }
 
-  function handleSave() {
-    if (!genreName.trim()) return;
-    onSave(genreName.trim());
-    setGenreName(initialGenreName);
+  async function handleSave() {
+    if (isSaving.current) return;
+
+    const trimmedName = genreName.trim();
+
+    if (!trimmedName) {
+      Alert.alert('Missing required fields', 'Genre name is required.');
+      return;
+    }
+
+    isSaving.current = true;
+    try {
+      await onSave(trimmedName);
+    } finally {
+      isSaving.current = false;
+    }
   }
 
   return (
