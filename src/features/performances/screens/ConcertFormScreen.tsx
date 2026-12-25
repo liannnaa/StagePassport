@@ -19,6 +19,7 @@ import SearchablePickerField, {
 import AddVenueModal from '../../venues/components/AddVenueModal';
 import { RootStackParamList } from '../../../navigation/types';
 import { usePerformances } from '../context/PerformancesContext';
+import { closeAfterDelete } from '../utils/closeAfterDelete';
 import { formatStoredDate, parseStoredDate } from '../utils/dates';
 import { getGenreAfterArtistChange } from '../utils/genreAutofill';
 import { colors, radius, spacing } from '../../../theme/tokens';
@@ -355,11 +356,10 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
         navigation.navigate('MainTabs');
       }
     } catch (error) {
+      setIsSaving(false);
       const message =
         error instanceof Error ? error.message : 'Something went wrong.';
       Alert.alert('Save failed', message);
-    } finally {
-      setIsSaving(false);
     }
   }
 
@@ -387,18 +387,12 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
     try {
       setIsSaving(true);
       await deleteConcertPerformances(editShowId);
-
-      if (navigation.canGoBack()) {
-        navigation.goBack();
-      } else {
-        navigation.navigate('MainTabs');
-      }
+      closeAfterDelete(navigation, 'GroupedPerformances');
     } catch (error) {
+      setIsSaving(false);
       const message =
         error instanceof Error ? error.message : 'Something went wrong.';
       Alert.alert('Delete failed', message);
-    } finally {
-      setIsSaving(false);
     }
   }
 

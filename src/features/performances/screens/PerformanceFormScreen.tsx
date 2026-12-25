@@ -16,6 +16,7 @@ import PickerField from '../../../components/PickerField';
 
 import { RootStackParamList } from '../../../navigation/types';
 import { usePerformances } from '../context/PerformancesContext';
+import { closeAfterDelete } from '../utils/closeAfterDelete';
 import { formatStoredDate, parseStoredDate } from '../utils/dates';
 import { getGenreAfterArtistChange } from '../utils/genreAutofill';
 import { colors, radius, spacing } from '../../../theme/tokens';
@@ -340,14 +341,13 @@ export default function PerformanceFormScreen({ route, navigation }: Props) {
             try {
               setIsSaving(true);
               await deletePerformance(existingPerformance.id);
-              navigation.goBack();
+              closeAfterDelete(navigation, 'PerformanceDetail');
             } catch (error) {
+              setIsSaving(false);
               Alert.alert(
                 'Delete failed',
                 error instanceof Error ? error.message : 'Something went wrong.'
               );
-            } finally {
-              setIsSaving(false);
             }
           },
         },

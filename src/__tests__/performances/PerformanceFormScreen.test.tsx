@@ -1,6 +1,6 @@
 import React from 'react';
 import { Alert, TextInput } from 'react-native';
-import { render, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render, fireEvent, waitFor } from '@testing-library/react-native';
 import PerformanceFormScreen from '../../features/performances/screens/PerformanceFormScreen';
 import { Performance } from '../../features/performances/types/performance';
 import { SubGenreOption } from '../../features/genres/types/genre';
@@ -33,7 +33,12 @@ const mockGetArtistGenreDefault = jest.fn<
 let mockPerformances: Performance[] = [];
 
 const navigation = {
+  getState: () => ({
+    routes: [{ name: 'MainTabs' }, { name: 'PerformanceDetail' }, { name: 'PerformanceForm' }],
+  }),
+  canGoBack: () => true,
   goBack: jest.fn(),
+  pop: jest.fn(),
   navigate: jest.fn(),
 };
 
@@ -1030,6 +1035,62 @@ describe('PerformanceFormScreen', () => {
       await waitFor(() => {
         expect(screen.getByText('05-25-26')).toBeTruthy();
       });
+    });
+  });
+
+  describe('delete', () => {
+    beforeEach(() => {
+      mockGetPerformanceById.mockReturnValue({
+        id: 'p1',
+        artist: 'Faye Webster',
+        venue: '',
+        city: '',
+        date: '04-21-26',
+        billing: '',
+        tags: [],
+        genre: '',
+        subGenre: '',
+        showId: 'atlanta-show|04-21-26||',
+        showName: 'Atlanta Show',
+      });
+    });
+
+    async function pressDelete(choice: 'Delete' | 'Cancel') {
+      const screen = await renderScreen({ mode: 'edit', performanceId: 'p1' });
+      fireEvent.press(screen.getByText('Delete Performance'));
+
+      const buttons = alertSpy.mock.calls[alertSpy.mock.calls.length - 1][2]!;
+      await act(async () => {
+        await buttons.find((button) => button.text === choice)!.onPress?.();
+      });
+    }
+
+    it('goes back past the deleted performance detail screen', async () => {
+      mockDeletePerformance.mockResolvedValue(undefined);
+
+      await pressDelete('Delete');
+
+      expect(mockDeletePerformance).toHaveBeenCalledWith('p1');
+      expect(navigation.pop).toHaveBeenCalledWith(2);
+      expect(navigation.goBack).not.toHaveBeenCalled();
+    });
+
+    it('stays open when the delete is canceled', async () => {
+      await pressDelete('Cancel');
+
+      expect(mockDeletePerformance).not.toHaveBeenCalled();
+      expect(navigation.pop).not.toHaveBeenCalled();
+      expect(navigation.goBack).not.toHaveBeenCalled();
+    });
+
+    it('stays open when the delete fails', async () => {
+      mockDeletePerformance.mockRejectedValue(new Error('Network failed'));
+
+      await pressDelete('Delete');
+
+      expect(alertSpy).toHaveBeenLastCalledWith('Delete failed', 'Network failed');
+      expect(navigation.pop).not.toHaveBeenCalled();
+      expect(navigation.goBack).not.toHaveBeenCalled();
     });
   });
 

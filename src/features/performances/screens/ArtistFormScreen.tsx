@@ -20,6 +20,7 @@ import AddVenueModal from '../../venues/components/AddVenueModal';
 import { RootStackParamList } from '../../../navigation/types';
 import { usePerformances } from '../context/PerformancesContext';
 import { getArtistDisplayName } from '../utils/artistName';
+import { closeAfterDelete } from '../utils/closeAfterDelete';
 import { formatStoredDate, parseStoredDate } from '../utils/dates';
 import { getGenreAfterArtistChange } from '../utils/genreAutofill';
 import { colors, radius, spacing } from '../../../theme/tokens';
@@ -164,11 +165,11 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
   const [activeRowIdForSubGenre, setActiveRowIdForSubGenre] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isEditMode) return;
+    if (!isEditMode || existingPerformances.length === 0) return;
 
     setArtist(initialValues.artist);
     setRows(initialValues.rows);
-  }, [isEditMode, initialValues]);
+  }, [isEditMode, existingPerformances, initialValues]);
 
   function updateRow(id: string, updates: Partial<ArtistPerformanceRow>) {
     setRows((current) =>
@@ -292,11 +293,10 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
         navigation.navigate('MainTabs');
       }
     } catch (error) {
+      setIsSaving(false);
       const message =
         error instanceof Error ? error.message : 'Something went wrong.';
       Alert.alert('Save failed', message);
-    } finally {
-      setIsSaving(false);
     }
   }
 
@@ -323,22 +323,16 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
     try {
       setIsSaving(true);
       await deleteArtistPerformances(editArtistName);
-
-      if (navigation.canGoBack()) {
-        navigation.goBack();
-      } else {
-        navigation.navigate('MainTabs');
-      }
+      closeAfterDelete(navigation, 'GroupedPerformances');
     } catch (error) {
+      setIsSaving(false);
       const message =
         error instanceof Error ? error.message : 'Something went wrong.';
       Alert.alert('Delete failed', message);
-    } finally {
-      setIsSaving(false);
     }
   }
 
-  if (isEditMode && existingPerformances.length === 0) {
+  if (isEditMode && existingPerformances.length === 0 && !isSaving) {
     return (
       <ScreenContainer
         showHeader

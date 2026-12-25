@@ -6,9 +6,14 @@ import ConcertFormScreen from '../../features/performances/screens/ConcertFormSc
 const mockUsePerformances = jest.fn();
 const mockUpdateConcertPerformances = jest.fn();
 const mockSyncGenresForArtist = jest.fn();
+const mockDeleteConcertPerformances = jest.fn();
 const navigation = {
+  getState: () => ({
+    routes: [{ name: 'MainTabs' }, { name: 'GroupedPerformances' }, { name: 'ConcertForm' }],
+  }),
   canGoBack: () => true,
   goBack: jest.fn(),
+  pop: jest.fn(),
   navigate: jest.fn(),
 };
 
@@ -88,6 +93,7 @@ function mockConcert(performances: unknown[]) {
     getSubGenreOptionsByGenreId: () => [{ id: 'indie|dream pop', name: 'Dream Pop' }],
     getPerformancesByShowId: () => performances,
     updateConcertPerformances: mockUpdateConcertPerformances,
+    deleteConcertPerformances: mockDeleteConcertPerformances,
     syncGenresForArtist: mockSyncGenresForArtist,
     getArtistGenreDefault: (artistName: string) => artistGenres[artistName],
   });
@@ -150,6 +156,7 @@ describe('ConcertFormScreen', () => {
     await act(async () => finishSave());
 
     expect(navigation.goBack).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Concert not found.')).toBeNull();
   });
 
   it.each([
@@ -242,6 +249,54 @@ describe('ConcertFormScreen', () => {
       changeArtist(screen, 'Nobody');
 
       expect(genreAndSubGenre(screen)).toEqual(['Rock', 'Punk']);
+    });
+  });
+
+  describe('delete', () => {
+    async function pressDelete(choice: 'Delete' | 'Cancel') {
+      const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      mockConcert([foxPerformance]);
+      const screen = render(tree());
+      fireEvent.press(screen.getByText('Delete Concert'));
+
+      const buttons = alertSpy.mock.calls[0][2]!;
+      await act(async () => {
+        await buttons.find((button) => button.text === choice)!.onPress?.();
+      });
+
+      return { screen, alertSpy };
+    }
+
+    it('goes back past the deleted concert screen', async () => {
+      mockDeleteConcertPerformances.mockResolvedValue(undefined);
+
+      const { screen } = await pressDelete('Delete');
+      mockConcert([]);
+      screen.rerender(tree());
+
+      expect(mockDeleteConcertPerformances).toHaveBeenCalledWith(showId);
+      expect(navigation.pop).toHaveBeenCalledWith(2);
+      expect(navigation.goBack).not.toHaveBeenCalled();
+      expect(screen.queryByText('Concert not found.')).toBeNull();
+    });
+
+    it('stays open when the delete is canceled', async () => {
+      await pressDelete('Cancel');
+
+      expect(mockDeleteConcertPerformances).not.toHaveBeenCalled();
+      expect(navigation.pop).not.toHaveBeenCalled();
+      expect(navigation.goBack).not.toHaveBeenCalled();
+    });
+
+    it('stays open when the delete fails', async () => {
+      mockDeleteConcertPerformances.mockRejectedValue(new Error('Network failed'));
+
+      const { screen, alertSpy } = await pressDelete('Delete');
+
+      expect(alertSpy).toHaveBeenLastCalledWith('Delete failed', 'Network failed');
+      expect(navigation.pop).not.toHaveBeenCalled();
+      expect(navigation.goBack).not.toHaveBeenCalled();
+      expect(screen.getByText('Delete Concert')).toBeTruthy();
     });
   });
 

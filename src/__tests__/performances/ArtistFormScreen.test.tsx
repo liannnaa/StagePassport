@@ -1,6 +1,6 @@
 import React from 'react';
-import { TextInput } from 'react-native';
-import { fireEvent, render } from '@testing-library/react-native';
+import { Alert, TextInput } from 'react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 import ArtistFormScreen from '../../features/performances/screens/ArtistFormScreen';
 
 const mockUsePerformances = jest.fn();
@@ -161,6 +161,119 @@ describe('ArtistFormScreen', () => {
         ['Indie', 'Rock'],
         ['Indie Pop', 'Punk'],
       ]);
+    });
+  });
+
+  describe('closing', () => {
+    const mockUpdateArtistPerformances = jest.fn();
+    const mockDeleteArtistPerformances = jest.fn();
+    const navigation = {
+      getState: () => ({
+        routes: [{ name: 'MainTabs' }, { name: 'GroupedPerformances' }, { name: 'ArtistForm' }],
+      }),
+      canGoBack: () => true,
+      goBack: jest.fn(),
+      pop: jest.fn(),
+      navigate: jest.fn(),
+    };
+
+    function mockArtist(performances: unknown[]) {
+      mockUsePerformances.mockReturnValue({
+        venueOptions: [],
+        genreOptions: [],
+        billingOptions: [],
+        tagOptions: [],
+        getSubGenreOptionsByGenreId: () => [],
+        getPerformancesByArtistName: () => performances,
+        getArtistGenreDefault: () => undefined,
+        updateArtistPerformances: mockUpdateArtistPerformances,
+        deleteArtistPerformances: mockDeleteArtistPerformances,
+      });
+    }
+
+    function tree() {
+      return (
+        <ArtistFormScreen
+          route={{ key: '1', name: 'ArtistForm', params: { mode: 'edit', artistName: 'mitski' } } as any}
+          navigation={navigation as any}
+        />
+      );
+    }
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+    });
+
+    it('keeps the form on screen while a rename saves and closes', async () => {
+      let finishSave!: () => void;
+      mockUpdateArtistPerformances.mockReturnValue(
+        new Promise<void>((resolve) => {
+          finishSave = resolve;
+        })
+      );
+      mockArtist([performance]);
+      const screen = render(tree());
+
+      fireEvent.changeText(screen.getByDisplayValue('mitski'), 'Mitski');
+      await act(async () => {
+        fireEvent.press(screen.getByText('Save Changes'));
+      });
+      mockArtist([]);
+      screen.rerender(tree());
+
+      expect(screen.queryByText('Artist not found.')).toBeNull();
+      expect(screen.getByDisplayValue('Mitski')).toBeTruthy();
+
+      await act(async () => finishSave());
+
+      expect(navigation.goBack).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText('Artist not found.')).toBeNull();
+    });
+
+    async function pressDelete(choice: 'Delete' | 'Cancel') {
+      const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      mockArtist([performance]);
+      const screen = render(tree());
+      fireEvent.press(screen.getByText('Delete Artist'));
+
+      const buttons = alertSpy.mock.calls[0][2]!;
+      await act(async () => {
+        await buttons.find((button) => button.text === choice)!.onPress?.();
+      });
+
+      return { screen, alertSpy };
+    }
+
+    it('goes back past the deleted artist screen', async () => {
+      mockDeleteArtistPerformances.mockResolvedValue(undefined);
+
+      const { screen } = await pressDelete('Delete');
+      mockArtist([]);
+      screen.rerender(tree());
+
+      expect(mockDeleteArtistPerformances).toHaveBeenCalledWith('mitski');
+      expect(navigation.pop).toHaveBeenCalledWith(2);
+      expect(navigation.goBack).not.toHaveBeenCalled();
+      expect(screen.queryByText('Artist not found.')).toBeNull();
+    });
+
+    it('stays open when the delete is canceled', async () => {
+      await pressDelete('Cancel');
+
+      expect(mockDeleteArtistPerformances).not.toHaveBeenCalled();
+      expect(navigation.pop).not.toHaveBeenCalled();
+      expect(navigation.goBack).not.toHaveBeenCalled();
+    });
+
+    it('stays open when the delete fails', async () => {
+      mockDeleteArtistPerformances.mockRejectedValue(new Error('Network failed'));
+
+      const { screen, alertSpy } = await pressDelete('Delete');
+
+      expect(alertSpy).toHaveBeenLastCalledWith('Delete failed', 'Network failed');
+      expect(navigation.pop).not.toHaveBeenCalled();
+      expect(navigation.goBack).not.toHaveBeenCalled();
+      expect(screen.getByText('Delete Artist')).toBeTruthy();
     });
   });
 });
