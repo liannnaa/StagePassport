@@ -2,6 +2,10 @@ import { Performance, ConcertGroup, ArtistGroup } from '../types/performance';
 import { getArtistDisplayName, normalizeArtistName } from './artistName';
 import { compareStoredDatesDesc } from './dates';
 
+export function getGroupKey(performance: Performance, mode: 'concert' | 'artist'): string {
+  return mode === 'concert' ? performance.showId : normalizeArtistName(performance.artist);
+}
+
 export function groupPerformancesByShowId(performances: Performance[]): ConcertGroup[] {
   const groups = new Map<string, Performance[]>();
 

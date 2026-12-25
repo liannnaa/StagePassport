@@ -28,16 +28,18 @@ describe('closeAfterDelete', () => {
   it('goes back past every screen that shows it, stopping at the first that does not', () => {
     const navigation = mockNavigation([
       'MainTabs',
-      'GroupedPerformances',
-      'PerformanceDetail',
+      'ArtistForm',
       'GroupedPerformances',
       'PerformanceDetail',
       'PerformanceForm',
     ]);
 
-    closeAfterDelete(navigation as any, (route) => route.name !== 'MainTabs');
+    closeAfterDelete(
+      navigation as any,
+      (route) => route.name === 'GroupedPerformances' || route.name === 'PerformanceDetail'
+    );
 
-    expect(navigation.pop).toHaveBeenCalledWith(5);
+    expect(navigation.pop).toHaveBeenCalledWith(3);
   });
 
   it('never goes back past the first screen', () => {

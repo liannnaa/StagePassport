@@ -7,15 +7,11 @@ import EmptyState from '../../../components/EmptyState';
 import PerformanceCard from '../components/PerformanceCard';
 import { RootStackParamList } from '../../../navigation/types';
 import { usePerformances } from '../context/PerformancesContext';
-import { Performance } from '../types/performance';
 import { getArtistDisplayName, normalizeArtistName } from '../utils/artistName';
 import { getBillingPriority } from '../utils/billingPriority';
+import { getGroupKey } from '../utils/grouping';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'GroupedPerformances'>;
-
-function getGroupKey(performance: Performance, mode: Props['route']['params']['mode']): string {
-  return mode === 'concert' ? performance.showId : normalizeArtistName(performance.artist);
-}
 
 export default function GroupedPerformancesScreen({
   route,
