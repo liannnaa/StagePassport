@@ -11,13 +11,14 @@ import ScreenContainer from '../../../components/ScreenContainer';
 import AppScrollView from '../../../components/AppScrollView';
 import { RootStackParamList } from '../../../navigation/types';
 import { usePerformances } from '../context/PerformancesContext';
+import { closeAfterDelete, isOnlyPerformanceInGroup } from '../utils/closeAfterDelete';
 import { colors, radius, spacing } from '../../../theme/tokens';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'PerformanceDetail'>;
 
 export default function PerformanceDetailScreen({ route, navigation }: Props) {
   const { performanceId } = route.params;
-  const { getPerformanceById, deletePerformance } = usePerformances();
+  const { performances, getPerformanceById, deletePerformance } = usePerformances();
 
   const performance = getPerformanceById(performanceId);
 
@@ -38,7 +39,9 @@ export default function PerformanceDetailScreen({ route, navigation }: Props) {
     try {
       if (!performance) return;
       await deletePerformance(performance.id);
-      navigation.goBack();
+      closeAfterDelete(navigation, (screen) =>
+        isOnlyPerformanceInGroup(screen, performance, performances)
+      );
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Something went wrong.';

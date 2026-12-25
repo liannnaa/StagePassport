@@ -314,6 +314,7 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
 
   async function handleSave() {
     if (isSaving) return;
+    let closed = false;
 
     try {
       setIsSaving(true);
@@ -355,11 +356,13 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
       } else {
         navigation.navigate('MainTabs');
       }
+      closed = true;
     } catch (error) {
-      setIsSaving(false);
       const message =
         error instanceof Error ? error.message : 'Something went wrong.';
       Alert.alert('Save failed', message);
+    } finally {
+      if (!closed) setIsSaving(false);
     }
   }
 
@@ -384,15 +387,19 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
   }
 
   async function handleDeleteConfirmed(editShowId: string) {
+    let closed = false;
+
     try {
       setIsSaving(true);
       await deleteConcertPerformances(editShowId);
-      closeAfterDelete(navigation, 'GroupedPerformances');
+      closeAfterDelete(navigation, (screen) => screen.name === 'GroupedPerformances');
+      closed = true;
     } catch (error) {
-      setIsSaving(false);
       const message =
         error instanceof Error ? error.message : 'Something went wrong.';
       Alert.alert('Delete failed', message);
+    } finally {
+      if (!closed) setIsSaving(false);
     }
   }
 

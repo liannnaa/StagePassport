@@ -16,7 +16,7 @@ import PickerField from '../../../components/PickerField';
 
 import { RootStackParamList } from '../../../navigation/types';
 import { usePerformances } from '../context/PerformancesContext';
-import { closeAfterDelete } from '../utils/closeAfterDelete';
+import { closeAfterDelete, isOnlyPerformanceInGroup } from '../utils/closeAfterDelete';
 import { formatStoredDate, parseStoredDate } from '../utils/dates';
 import { getGenreAfterArtistChange } from '../utils/genreAutofill';
 import { colors, radius, spacing } from '../../../theme/tokens';
@@ -338,16 +338,25 @@ export default function PerformanceFormScreen({ route, navigation }: Props) {
           text: 'Delete',
           style: 'destructive',
           onPress: async () => {
+            let closed = false;
+
             try {
               setIsSaving(true);
               await deletePerformance(existingPerformance.id);
-              closeAfterDelete(navigation, 'PerformanceDetail');
+              closeAfterDelete(
+                navigation,
+                (screen) =>
+                  screen.name === 'PerformanceDetail' ||
+                  isOnlyPerformanceInGroup(screen, existingPerformance, performances)
+              );
+              closed = true;
             } catch (error) {
-              setIsSaving(false);
               Alert.alert(
                 'Delete failed',
                 error instanceof Error ? error.message : 'Something went wrong.'
               );
+            } finally {
+              if (!closed) setIsSaving(false);
             }
           },
         },

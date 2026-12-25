@@ -296,7 +296,22 @@ describe('ConcertFormScreen', () => {
       expect(alertSpy).toHaveBeenLastCalledWith('Delete failed', 'Network failed');
       expect(navigation.pop).not.toHaveBeenCalled();
       expect(navigation.goBack).not.toHaveBeenCalled();
-      expect(screen.getByText('Delete Concert')).toBeTruthy();
+      expect(screen.getByText('Delete Concert')).toBeEnabled();
+    });
+
+    it('unlocks Save and Delete after a failed save', async () => {
+      jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      mockUpdateConcertPerformances.mockRejectedValueOnce(new Error('Network failed'));
+      mockConcert([foxPerformance]);
+      const screen = render(tree());
+
+      await act(async () => {
+        fireEvent.press(screen.getByText('Save Changes'));
+      });
+
+      expect(navigation.goBack).not.toHaveBeenCalled();
+      expect(screen.getByText('Save Changes')).toBeEnabled();
+      expect(screen.getByText('Delete Concert')).toBeEnabled();
     });
   });
 

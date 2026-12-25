@@ -33,9 +33,9 @@ const mockGetArtistGenreDefault = jest.fn<
 let mockPerformances: Performance[] = [];
 
 const navigation = {
-  getState: () => ({
-    routes: [{ name: 'MainTabs' }, { name: 'PerformanceDetail' }, { name: 'PerformanceForm' }],
-  }),
+  getState: jest.fn(() => ({
+    routes: [{ name: 'MainTabs' }, { name: 'PerformanceDetail' }, { name: 'PerformanceForm' }] as any[],
+  })),
   canGoBack: () => true,
   goBack: jest.fn(),
   pop: jest.fn(),
@@ -1039,21 +1039,38 @@ describe('PerformanceFormScreen', () => {
   });
 
   describe('delete', () => {
+    const deleted = {
+      id: 'p1',
+      artist: 'Faye Webster',
+      venue: '',
+      city: '',
+      date: '04-21-26',
+      billing: '',
+      tags: [],
+      genre: '',
+      subGenre: '',
+      showId: 'atlanta-show|04-21-26||',
+      showName: 'Atlanta Show',
+    };
+
     beforeEach(() => {
-      mockGetPerformanceById.mockReturnValue({
-        id: 'p1',
-        artist: 'Faye Webster',
-        venue: '',
-        city: '',
-        date: '04-21-26',
-        billing: '',
-        tags: [],
-        genre: '',
-        subGenre: '',
-        showId: 'atlanta-show|04-21-26||',
-        showName: 'Atlanta Show',
-      });
+      mockGetPerformanceById.mockReturnValue(deleted);
     });
+
+    afterEach(() => {
+      mockPerformances = [];
+    });
+
+    function openedFrom(mode: 'concert' | 'artist') {
+      navigation.getState.mockReturnValueOnce({
+        routes: [
+          { name: 'MainTabs' },
+          { name: 'GroupedPerformances', params: { mode } },
+          { name: 'PerformanceDetail' },
+          { name: 'PerformanceForm' },
+        ],
+      });
+    }
 
     async function pressDelete(choice: 'Delete' | 'Cancel') {
       const screen = await renderScreen({ mode: 'edit', performanceId: 'p1' });
@@ -1063,6 +1080,8 @@ describe('PerformanceFormScreen', () => {
       await act(async () => {
         await buttons.find((button) => button.text === choice)!.onPress?.();
       });
+
+      return screen;
     }
 
     it('goes back past the deleted performance detail screen', async () => {
@@ -1073,6 +1092,35 @@ describe('PerformanceFormScreen', () => {
       expect(mockDeletePerformance).toHaveBeenCalledWith('p1');
       expect(navigation.pop).toHaveBeenCalledWith(2);
       expect(navigation.goBack).not.toHaveBeenCalled();
+    });
+
+    it.each(['concert', 'artist'] as const)(
+      "goes back past the %s screen when it was that screen's only performance",
+      async (mode) => {
+        mockDeletePerformance.mockResolvedValue(undefined);
+        mockPerformances = [
+          deleted,
+          { ...deleted, id: 'p2', artist: 'Lomelda', showId: 'other|05-01-26||' },
+        ];
+        openedFrom(mode);
+
+        await pressDelete('Delete');
+
+        expect(navigation.pop).toHaveBeenCalledWith(3);
+      }
+    );
+
+    it.each([
+      ['concert', { artist: 'Lomelda' }],
+      ['artist', { artist: 'faye webster', showId: 'other|05-01-26||' }],
+    ] as const)('stops at the %s screen when other performances are left', async (mode, other) => {
+      mockDeletePerformance.mockResolvedValue(undefined);
+      mockPerformances = [deleted, { ...deleted, id: 'p2', ...other }];
+      openedFrom(mode);
+
+      await pressDelete('Delete');
+
+      expect(navigation.pop).toHaveBeenCalledWith(2);
     });
 
     it('stays open when the delete is canceled', async () => {
@@ -1086,11 +1134,12 @@ describe('PerformanceFormScreen', () => {
     it('stays open when the delete fails', async () => {
       mockDeletePerformance.mockRejectedValue(new Error('Network failed'));
 
-      await pressDelete('Delete');
+      const screen = await pressDelete('Delete');
 
       expect(alertSpy).toHaveBeenLastCalledWith('Delete failed', 'Network failed');
       expect(navigation.pop).not.toHaveBeenCalled();
       expect(navigation.goBack).not.toHaveBeenCalled();
+      expect(screen.getByText('Delete Performance')).toBeEnabled();
     });
   });
 

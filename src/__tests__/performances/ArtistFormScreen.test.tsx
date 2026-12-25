@@ -273,7 +273,22 @@ describe('ArtistFormScreen', () => {
       expect(alertSpy).toHaveBeenLastCalledWith('Delete failed', 'Network failed');
       expect(navigation.pop).not.toHaveBeenCalled();
       expect(navigation.goBack).not.toHaveBeenCalled();
-      expect(screen.getByText('Delete Artist')).toBeTruthy();
+      expect(screen.getByText('Delete Artist')).toBeEnabled();
+    });
+
+    it('unlocks Save and Delete after a failed save', async () => {
+      jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      mockUpdateArtistPerformances.mockRejectedValueOnce(new Error('Network failed'));
+      mockArtist([performance]);
+      const screen = render(tree());
+
+      await act(async () => {
+        fireEvent.press(screen.getByText('Save Changes'));
+      });
+
+      expect(navigation.goBack).not.toHaveBeenCalled();
+      expect(screen.getByText('Save Changes')).toBeEnabled();
+      expect(screen.getByText('Delete Artist')).toBeEnabled();
     });
   });
 });
