@@ -17,6 +17,7 @@ type TopSheetModalProps = {
   onClose: () => void;
   onConfirm?: () => void;
   confirmLabel?: string;
+  destructive?: boolean;
   children: React.ReactNode;
 };
 
@@ -26,6 +27,7 @@ export default function TopSheetModal({
   onClose,
   onConfirm,
   confirmLabel = 'Done',
+  destructive,
   children,
 }: TopSheetModalProps) {
   function handleClose() {
@@ -49,7 +51,14 @@ export default function TopSheetModal({
             <Text style={styles.sheetTitle}>{title}</Text>
 
             <TouchableOpacity onPress={handleConfirm}>
-              <Text style={styles.confirmText}>{confirmLabel}</Text>
+              <Text
+                style={[
+                  styles.confirmText,
+                  destructive && { color: colors.destructive },
+                ]}
+              >
+                {confirmLabel}
+              </Text>
             </TouchableOpacity>
           </View>
 

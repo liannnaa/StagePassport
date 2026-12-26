@@ -53,6 +53,7 @@ export default function DeleteAccountModal({
       onClose={handleClose}
       onConfirm={handleDelete}
       confirmLabel="Delete"
+      destructive
     >
       <View style={styles.content}>
         <Text style={styles.message}>

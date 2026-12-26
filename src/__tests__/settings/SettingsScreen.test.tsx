@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, AlertButton } from 'react-native';
+import { Alert, AlertButton, StyleSheet } from 'react-native';
 import Constants from 'expo-constants';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import SettingsScreen from '../../features/settings/screens/SettingsScreen';
@@ -88,6 +88,10 @@ describe('SettingsScreen delete account', () => {
       expect.any(Array)
     );
     pressAlertButton('Continue');
+
+    expect(
+      StyleSheet.flatten(screen.getByText('Delete').props.style).color
+    ).toBe('#E91429');
 
     return screen;
   }

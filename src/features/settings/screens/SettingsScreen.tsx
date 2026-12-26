@@ -4,6 +4,7 @@ import Constants from 'expo-constants';
 import ScreenContainer from '../../../components/ScreenContainer';
 import { useAuth } from '../../auth/context/AuthContext';
 import { DeleteAccountTimeoutError } from '../../auth/services/authService';
+import { getErrorCode } from '../../auth/utils/authErrors';
 import DeleteAccountModal from '../components/DeleteAccountModal';
 import { colors, radius, spacing } from '../../../theme/tokens';
 
@@ -113,19 +114,6 @@ function showDeleteError(error: unknown) {
         : 'Something went wrong. Your account wasn\'t deleted, so you can try again.'
     );
   }
-}
-
-function getErrorCode(error: unknown): string | null {
-  if (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    typeof (error as { code?: unknown }).code === 'string'
-  ) {
-    return (error as { code: string }).code;
-  }
-
-  return null;
 }
 
 function SettingsCard({
