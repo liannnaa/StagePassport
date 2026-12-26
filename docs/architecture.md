@@ -1,148 +1,67 @@
 # Architecture
 
-Stage Passport is a full-stack concert tracking platform for saving, organizing, and revisiting live music history. The system combines a React Native mobile app with a Spring Boot backend, Firebase authentication, and a relational database designed around performances, artists, venues, concerts, genres, tags, and user-specific history.
-
-## Goals
-
-Stage Passport is designed to support:
-
-* Fast performance creation and editing
-* Searchable personal concert history
-* Artist, venue, genre, and tag organization
-* Secure user-specific data access
-* Scalable backend APIs for future analytics, recommendations, and integrations
-* Long-term expansion across iOS, Android, web, and additional music services
+Stage Passport is a React Native app that talks to Firebase directly. Firebase Authentication handles sign-in, and Cloud Firestore stores each user's performances and catalog. There's no separate backend. The app does its own grouping, search, and data repairs, and Firestore security rules decide who can read and write what.
 
 ## High-Level System
 
 ```text
-React Native Mobile App
-        |
-        v
-Spring Boot REST API
-        |
-        v
-Relational Database
-
-Firebase Authentication
-        |
-        v
-Spring Security Auth Filter
+React Native app (Expo, TypeScript)
+  screens → hooks and context → repositories
+        │                            │
+        ▼                            ▼
+Firebase Authentication       Cloud Firestore
+  (email and password)          users/{uid}/...
+                                     │
+                              firestore.rules
+                              (owner-only access)
 ```
 
-## Mobile Application
+## App Layers
 
-The mobile app is built with React Native and TypeScript. It provides the primary user experience for creating performances, browsing concert history, searching catalog data, and viewing artist or venue-specific history.
+Code is grouped by feature under `src/features/`: `auth`, `performances`, `catalog`, `genres`, `tags`, `billings`, `venues`, and `settings`.
 
-The mobile layer is responsible for:
-
-* User-facing screens and navigation
-* Local UI state management
-* Calling backend REST APIs
-* Passing Firebase identity tokens to protected endpoints
-* Displaying grouped concerts, artist history, search results, and user statistics
-
-## Backend API
-
-The backend is built with Java and Spring Boot. It exposes REST endpoints for performance management, user archive data, catalog operations, grouping, filtering, and statistics.
-
-The backend follows a layered structure:
-
-```text
-Controller Layer
-        |
-        v
-Service Layer
-        |
-        v
-Repository Layer
-        |
-        v
-Database
-```
-
-### Controller Layer
-
-Controllers handle HTTP requests, validate request structure, and delegate business logic to services.
-
-### Service Layer
-
-Services own the core application behavior, including:
-
-* Performance creation and updates
-* Concert grouping
-* Artist and venue history
-* Search and filtering
-* Catalog synchronization
-* User-specific statistics
-* Data normalization and validation
-
-### Repository Layer
-
-Repositories isolate persistence logic and provide a clean boundary between business logic and database access.
+* **Screens** show lists, detail screens, and forms.
+* **Hooks and context** hold app state. `PerformancesContext` and `usePerformancesData` keep every collection in memory for the signed-in user. `usePerformanceActions` and `useCatalogActions` handle saves and deletes.
+* **Services and utils** hold the rules that don't need Firestore, such as building show IDs, grouping performances into concerts and artists, search, sorting, and dates.
+* **Repositories** (`src/features/*/repository/`) are the only code that calls Firestore. Each one reads, listens to, and writes one or two collections.
 
 ## Authentication
 
-Authentication is handled through Firebase. The client obtains a Firebase ID token and sends it with API requests. The backend validates the token through a Spring Security filter before allowing access to protected user data.
+The app signs in with Firebase Authentication using email and password, and keeps the session in AsyncStorage. Every Firestore path starts with `users/{uid}`, and `firestore.rules` allows access only when the signed-in user's ID matches that `uid`. The rules also limit each collection to its known fields and types. Anything outside `users/{uid}` is denied.
+
+Deleting an account (Settings → Delete Account) re-checks the password, deletes every collection under `users/{uid}`, and then deletes the login.
+
+## Data Flow
 
 ```text
-User signs in
-        |
-        v
-Firebase issues ID token
-        |
-        v
-Mobile app sends token to API
-        |
-        v
-Spring Security validates token
-        |
-        v
-Request is mapped to authenticated user
+Sign in
+  │
+  ▼
+Load each collection from the device cache (AsyncStorage)
+  │
+  ▼
+Listen to each Firestore collection (onSnapshot)
+  │
+  ▼
+Save each server snapshot back to the cache
+  │
+  ▼
+After every collection has synced: repair saved data
 ```
 
-This keeps user identity management separate from application business logic while allowing the backend to enforce authorization consistently.
+* **Device cache:** Firestore's own cache is memory-only in React Native, so the app saves each collection in AsyncStorage (`performancesCache.ts`). A cold start shows the last sync right away. A snapshot from Firestore's cache before the first server sync never replaces saved data.
+* **Writes:** forms write straight to Firestore. Saves that touch many performances, like a whole concert or all of an artist's shows, use batched writes of up to 450 documents.
+* **Repairs:** once all of an account's data has synced, the app corrects show IDs and date sort keys that don't match the current rules, and `catalogRepairService.ts` adds missing catalog entries and moves misplaced ones.
+* **Saving waits for the first sync:** until performances have synced from the server, saving is blocked instead of queued, since a queued write would be lost if the app were closed.
 
-## Data Model
+## Derived Records
 
-The data model is centered around performances. A performance represents a user-recorded live music memory and connects artists, venues, dates, billing, genres, tags, and concert grouping metadata.
+Concerts and artists aren't stored as their own documents. A concert is every performance with the same `showId`, and an artist is every performance whose name matches, ignoring case and outer spaces. See [database.md](database.md).
 
-Core entities include:
+## Environments
 
-* Users
-* Performances
-* Artists
-* Venues
-* Concerts
-* Genres
-* Sub-genres
-* Tags
-* User-specific statistics
-* Relationship tables for many-to-many associations
+Development and preview builds use the `stage-passport-dev` Firebase project, and production builds use `stage-passport`. `app.config.ts` refuses a build that uses the wrong one. See [environments.md](environments.md).
 
-## Synchronization Strategy
+## History
 
-Stage Passport is designed to support efficient synchronization between mobile and backend data. Current and planned synchronization improvements include:
-
-* Batched writes
-* Delta-based updates
-* Memoized views
-* Background catalog refreshes
-* Parallel refresh operations
-* Future background job processing
-
-These patterns reduce unnecessary network and database work while keeping the user archive responsive as the dataset grows.
-
-## Planned Architecture Improvements
-
-Planned platform improvements include:
-
-* PostgreSQL as the primary production data store
-* Background jobs for catalog synchronization
-* Event-driven architecture using Kafka or Google Pub/Sub
-* Duplicate entity detection and merging
-* Dedicated development and staging databases
-* Expanded automated testing and CI/CD
-* Improved observability and performance benchmarking
-
-These roadmap items are based on the Stage Passport Trello backlog, including planned work around PostgreSQL, background synchronization, event-driven architecture, duplicate merging, offline support, search, notifications, and catalog improvements.
+An earlier version used a Spring Boot REST API and PostgreSQL on AWS. It was archived because it cost too much to run. The code is on the [`archive/postgres-backend`](https://github.com/liannnaa/StagePassport/tree/archive/postgres-backend) branch.

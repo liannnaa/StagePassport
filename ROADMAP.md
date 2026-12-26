@@ -4,23 +4,11 @@ Stage Passport is actively under development. The roadmap below reflects planned
 
 ---
 
-## Backend & Platform
+## Platform
 
-### High Priority
-
-- Migrate fully to PostgreSQL as the primary production database
-- Background job processing for catalog synchronization
-- Event-driven architecture using Kafka or Google Pub/Sub
+- Background catalog synchronization
 - Duplicate detection and automatic entity merging
-- Dedicated development and staging environments
-- Improved backend observability and monitoring
-
-### Future
-
-- Distributed caching
-- Rate limiting
-- API versioning
-- Public developer API
+- Improved observability and monitoring
 
 ---
 

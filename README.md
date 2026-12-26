@@ -2,7 +2,7 @@
 
 Track every show you've ever attended.
 
-Stage Passport is a full-stack concert tracking platform that helps live music fans build a searchable archive of performances, artists, venues, and concerts. Available on the App Store, Stage Passport combines a native mobile experience with a scalable backend designed to support rich catalog management, fast search, and long-term data growth.
+Stage Passport is an iOS app for live music fans. It keeps a searchable archive of the performances, artists, venues, and concerts you've seen. The app is built with React Native and talks to Firebase directly: Firebase Authentication for sign-in and Cloud Firestore for data. There's no separate backend.
 
 [App Store](https://apps.apple.com/app/apple-store/id6762957272?pt=128814075&ct=github&mt=8)
 
@@ -23,102 +23,83 @@ Stage Passport is a full-stack concert tracking platform that helps live music f
 
 ## Tech Stack
 
-### Mobile
-
-- React Native
-- Expo
-- TypeScript
-
-### Backend
-
-- Java
-- Spring Boot
-- Spring Security
-- REST APIs
-- Firebase Authentication
-
-### Database
-
-- PostgreSQL
-- Normalized relational schema
-
-### Infrastructure
-
-- Docker
-- Gradle
-- GitHub
-- Firebase
+- React Native, Expo, and TypeScript
+- Firebase Authentication (email and password)
+- Cloud Firestore, with security rules in `firestore.rules`
+- AsyncStorage for the on-device cache
+- Jest and React Native Testing Library
+- EAS Build for App Store builds
 
 ---
 
 ## Architecture
 
 ```
-React Native (Expo)
+React Native app (Expo)
         │
-        ▼
-Spring Boot REST API
+        ├──► Firebase Authentication
         │
-        ▼
- PostgreSQL Database
-        │
-        ▼
- Firebase Authentication
+        └──► Cloud Firestore
+               users/{uid}/performances, venues, genres,
+               subGenres, billings, tags
 ```
 
-The backend follows a layered architecture consisting of controllers, services, repositories, and domain models. Authentication is handled through Firebase while business logic and persistence are managed by Spring Boot.
+Screens read and write through feature repositories in `src/features/*/repository/`, which call the Firestore SDK. Security rules let each signed-in user read and write only their own `users/{uid}` data. More detail: [docs/architecture.md](docs/architecture.md) and [docs/database.md](docs/database.md).
 
 ---
 
 ## Highlights
 
-### REST API
+- **Per-user data:** every record lives under `users/{uid}`, and the rules check each field's name and type on write.
+- **Fast cold starts:** each collection is saved on the device, so the app shows the last sync right away and then listens for live updates.
+- **Batched writes:** saving a whole concert or all of an artist's performances, such as tagging every artist at a show, writes in batches of up to 450.
+- **Repairs after sync:** once all of an account's data has synced, the app fixes saved show IDs, sort keys, and catalog entries that don't match the current rules.
+- **Separate environments:** development and preview builds use their own Firebase project, and a config check stops a build from using the wrong one. See [docs/environments.md](docs/environments.md).
 
-The backend exposes REST endpoints supporting:
+---
 
-- Performance management
-- Artist history
-- Venue history
-- Search
-- User statistics
-- Catalog management
-- Authentication
+## Run Locally
 
-### Database
+```sh
+npm ci
+npx expo start
+```
 
-Stage Passport uses a normalized relational schema containing ten core tables modeling:
+The app needs `.env.local` in the repo root with the Firebase config (`FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_PROJECT_ID`, `FIREBASE_STORAGE_BUCKET`, `FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_APP_ID`, and `FIREBASE_MEASUREMENT_ID`). Where the values come from, and how to switch projects: [docs/environments.md](docs/environments.md).
 
-- Users
-- Performances
-- Concerts
-- Artists
-- Venues
-- Genres
-- Sub-genres
-- Tags
-- Relationships
-- Statistics
+No access to `stage-passport-dev`? Create your own Firebase project, turn on email and password sign-in and Firestore, put its config in `.env.local`, and deploy the rules with `npx firebase-tools deploy --only firestore:rules --project <your-project-id>`.
 
-This enables efficient querying while supporting future feature expansion.
+Tests and type checks:
 
-### Performance
-
-Several backend optimizations were implemented including:
-
-- Delta synchronization
-- Memoized statistics
-- Parallel refresh operations
-- Batched database writes
-- Repository abstractions
+```sh
+npm test
+npx tsc --noEmit
+```
 
 ---
 
 ## Repository Structure
 
 ```
-backend/
-mobile/
+App.tsx              App entry: providers and navigation
+app.config.ts        Expo config and the Firebase environment check
+firestore.rules      Firestore security rules
+docs/                Architecture, database, and environment docs
+src/
+  features/          One folder per area: auth, performances, catalog,
+                     genres, tags, billings, venues, settings
+  components/        Shared UI components
+  navigation/        Navigation setup
+  theme/             Shared styles and tokens
+  utils/             Small shared helpers
+  __tests__/         Jest tests
 ```
+
+---
+
+## History
+
+An earlier version of the app used a Spring Boot and PostgreSQL backend on AWS. It cost too much to run, so it was archived. The code is on the [`archive/postgres-backend`](https://github.com/liannnaa/StagePassport/tree/archive/postgres-backend) branch.
 
 ---
 

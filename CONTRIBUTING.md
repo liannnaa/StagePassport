@@ -23,7 +23,7 @@ Please:
 
 When reporting bugs, include:
 
-- Platform (iOS, Backend)
+- Platform and app version (iOS)
 - Steps to reproduce
 - Expected behavior
 - Actual behavior
