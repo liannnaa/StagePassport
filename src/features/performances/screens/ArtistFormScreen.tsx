@@ -26,7 +26,7 @@ import { getGenreAfterArtistChange } from '../utils/genreAutofill';
 import { colors, radius, spacing } from '../../../theme/tokens';
 import FormField from '../components/FormField';
 import TagMultiSelectField from '../../tags/components/TagMultiSelectField';
-import { addUniqueTag, removeTag } from '../../tags/utils/tagSelection';
+import { addUniqueTag, hasTag, removeTag } from '../../tags/utils/tagSelection';
 import { useDirectCatalogAdd } from '../../catalog/hooks/useDirectCatalogAdd';
 import AddGenreModal from '../../genres/components/AddGenreModal';
 import AddSubGenreModal from '../../genres/components/AddSubGenreModal';
@@ -56,7 +56,7 @@ type ArtistPerformanceRow = {
   genreWasEdited: boolean;
 };
 
-function createEmptyRow(): ArtistPerformanceRow {
+function createEmptyRow(tags: string[] = []): ArtistPerformanceRow {
   const now = new Date();
 
   return {
@@ -69,7 +69,7 @@ function createEmptyRow(): ArtistPerformanceRow {
     draftDate: now,
     showDatePicker: false,
     billing: '',
-    tags: [],
+    tags,
     genre: '',
     subGenre: '',
     selectedGenreId: null,
@@ -106,6 +106,14 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
   }, [getPerformancesByArtistName, isEditMode, route.params]);
 
   const initialValues = useMemo(() => {
+    const [firstPerformance, ...otherPerformances] = existingPerformances;
+    const sharedTags =
+      existingPerformances.length > 1
+        ? firstPerformance.tags.filter((tag) =>
+            otherPerformances.every((performance) => hasTag(performance.tags, tag))
+          )
+        : [];
+
     return {
       artist: getArtistDisplayName(existingPerformances),
       rows:
@@ -137,11 +145,14 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
               };
             })
           : [createEmptyRow()],
+      artistTags: sharedTags,
     };
   }, [existingPerformances, genreOptions]);
 
   const [artist, setArtist] = useState(initialValues.artist);
   const [rows, setRows] = useState<ArtistPerformanceRow[]>(initialValues.rows);
+  const [artistTags, setArtistTags] = useState<string[]>(initialValues.artistTags);
+  const [isArtistTagTarget, setIsArtistTagTarget] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   const [isAddBillingModalVisible, setIsAddBillingModalVisible] = useState(false);
@@ -169,6 +180,7 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
 
     setArtist(initialValues.artist);
     setRows(initialValues.rows);
+    setArtistTags(initialValues.artistTags);
   }, [isEditMode, existingPerformances, initialValues]);
 
   function updateRow(id: string, updates: Partial<ArtistPerformanceRow>) {
@@ -191,6 +203,7 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
   }
 
   function removeTagFromRow(rowId: string, tagName: string) {
+    setArtistTags((current) => removeTag(current, tagName));
     setRows((current) =>
       current.map((row) =>
         row.id === rowId
@@ -203,9 +216,38 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
     );
   }
 
+  function clearRowTags(rowId: string) {
+    setArtistTags([]);
+    updateRow(rowId, { tags: [] });
+  }
+
+  function addArtistTag(tagName: string) {
+    setArtistTags((current) => addUniqueTag(current, tagName));
+    setRows((current) =>
+      current.map((row) => ({ ...row, tags: addUniqueTag(row.tags, tagName) }))
+    );
+  }
+
+  function removeArtistTag(tagName: string) {
+    setArtistTags((current) => removeTag(current, tagName));
+    setRows((current) =>
+      current.map((row) => ({ ...row, tags: removeTag(row.tags, tagName) }))
+    );
+  }
+
+  function clearArtistTags() {
+    setArtistTags([]);
+    setRows((current) =>
+      current.map((row) => ({
+        ...row,
+        tags: row.tags.filter((tag) => !hasTag(artistTags, tag)),
+      }))
+    );
+  }
+
   function addPerformanceRow() {
     if (isSaving) return;
-    setRows((current) => [...current, createEmptyRow()]);
+    setRows((current) => [...current, createEmptyRow(artistTags)]);
   }
 
   function removePerformanceRow(id: string) {
@@ -379,8 +421,42 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
           onChangeText={handleArtistNameChange}
         />
 
+        <TagMultiSelectField
+          label="Artist Tags"
+          tags={artistTags}
+          options={tagPickerOptions}
+          onAddTag={addArtistTag}
+          onRemoveTag={removeArtistTag}
+          onClearTags={clearArtistTags}
+          onAddNew={(searchText) => {
+            const trimmed = searchText.trim();
+            if (!trimmed) {
+              setPendingTagSearchText('');
+              setIsArtistTagTarget(true);
+              setIsAddTagModalVisible(true);
+              return;
+            }
+
+            const existing = findExistingOption(tagPickerOptions, trimmed);
+            if (existing) {
+              Alert.alert('Using existing option');
+              addArtistTag(existing.title);
+              return;
+            }
+
+            addDirectly({
+              value: trimmed,
+              addOption: addTagOption,
+              onSuccess: (added) => addArtistTag(added.name),
+              errorTitle: 'Unable to add tag',
+            });
+          }}
+        />
+
         <Text style={styles.lockedHelperText}>
-          Changes to artist name will update every performance in this artist group.
+          Changes to artist name and artist tags will update{' '}
+          {rows.length === 1 ? 'the 1 performance' : `all ${rows.length} performances`} by
+          this artist.
         </Text>
 
         {rows.map((row, index) => {
@@ -549,7 +625,7 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
                 options={tagPickerOptions}
                 onAddTag={(tagName) => addTagToRow(row.id, tagName)}
                 onRemoveTag={(tagName) => removeTagFromRow(row.id, tagName)}
-                onClearTags={() => updateRow(row.id, { tags: [] })}
+                onClearTags={() => clearRowTags(row.id)}
                 onAddNew={(searchText) => {
                   const trimmed = searchText.trim();
 
@@ -819,6 +895,7 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
         onClose={() => {
           setIsAddTagModalVisible(false);
           setActiveRowIdForTag(null);
+          setIsArtistTagTarget(false);
         }}
         onSave={async (newTagName) => {
           const existing = findExistingOption(tagPickerOptions, newTagName);
@@ -826,24 +903,30 @@ export default function ArtistFormScreen({ route, navigation }: Props) {
           if (existing) {
             Alert.alert('Using existing option');
 
-            if (activeRowIdForTag) {
+            if (isArtistTagTarget) {
+              addArtistTag(existing.title);
+            } else if (activeRowIdForTag) {
               addTagToRow(activeRowIdForTag, existing.title);
             }
 
             setIsAddTagModalVisible(false);
             setActiveRowIdForTag(null);
+            setIsArtistTagTarget(false);
             return;
           }
 
           try {
             const added = await addTagOption(newTagName);
 
-            if (activeRowIdForTag) {
+            if (isArtistTagTarget) {
+              addArtistTag(added.name);
+            } else if (activeRowIdForTag) {
               addTagToRow(activeRowIdForTag, added.name);
             }
 
             setIsAddTagModalVisible(false);
             setActiveRowIdForTag(null);
+            setIsArtistTagTarget(false);
           } catch (error) {
             Alert.alert(
               'Unable to add tag',
