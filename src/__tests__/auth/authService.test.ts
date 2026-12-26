@@ -93,6 +93,13 @@ describe('deleteAccount', () => {
     expect(mockDeleteUser).not.toHaveBeenCalled();
   });
 
+  it('succeeds once the login is deleted, even if clearing the session fails', async () => {
+    mockClearStoredSession.mockRejectedValue(new Error('keychain'));
+
+    await expect(deleteAccount('secret')).resolves.toBeUndefined();
+    expect(mockDeleteUser).toHaveBeenCalledWith(user);
+  });
+
   it('refuses when no one is signed in', async () => {
     mockAuth.currentUser = null;
 

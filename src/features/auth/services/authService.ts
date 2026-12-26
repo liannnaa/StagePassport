@@ -85,7 +85,7 @@ export async function deleteAccount(password: string): Promise<void> {
 
   // The login goes last, so a failure above can be retried.
   await deleteUser(user);
-  await clearStoredSession();
+  await clearStoredSession().catch(() => {});
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
