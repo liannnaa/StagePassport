@@ -69,7 +69,7 @@ export default function PerformanceListScreen({ navigation }: Props) {
       <SearchBar
         value={searchQuery}
         onChangeText={setSearchQuery}
-        placeholder="Search artist, show name, venue, city..."
+        placeholder="Search artist, show name, venue, city, date..."
       />
 
       <SortPills

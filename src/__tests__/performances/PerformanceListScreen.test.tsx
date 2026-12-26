@@ -192,7 +192,7 @@ describe('PerformanceListScreen', () => {
     );
 
     fireEvent.changeText(
-      screen.getByPlaceholderText('Search artist, show name, venue, city...'),
+      screen.getByPlaceholderText('Search artist, show name, venue, city, date...'),
       'Faye'
     );
 
