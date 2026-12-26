@@ -40,8 +40,12 @@ describe('matchesPerformanceSearch', () => {
     expect(matchesPerformanceSearch(performance, 'indie pop')).toBe(true);
   });
 
-  it('matches show id', () => {
-    expect(matchesPerformanceSearch(performance, 'atlanta-show')).toBe(true);
+  it('matches date', () => {
+    expect(matchesPerformanceSearch(performance, '04-21')).toBe(true);
+  });
+
+  it('does not match the show id', () => {
+    expect(matchesPerformanceSearch(performance, 'atlanta-show')).toBe(false);
   });
 
   it('matches show name', () => {

@@ -95,7 +95,6 @@ export default function PerformanceDetailScreen({ route, navigation }: Props) {
         <DetailSection label="Tags" value={performance.tags && performance.tags.length > 0 ? performance.tags.join(' • ') : '—'} />
         <DetailSection label="Genre" value={performance.genre || '—'} />
         <DetailSection label="Sub-Genre" value={performance.subGenre || '—'} />
-        <DetailSection label="Show ID" value={performance.showId} />
 
         <TouchableOpacity style={styles.deleteButton} onPress={handleDelete}>
           <Text style={styles.deleteButtonText}>Delete Performance</Text>

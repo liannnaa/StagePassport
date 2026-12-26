@@ -119,6 +119,8 @@ describe('PerformanceDetailScreen', () => {
     expect(screen.getByText('Indie')).toBeTruthy();
     expect(screen.getByText('Indie Pop')).toBeTruthy();
     expect(screen.getByText('Favorite • Seen Live')).toBeTruthy();
+    expect(screen.queryByText('Show ID')).toBeNull();
+    expect(screen.queryByText('faye-show-04-21-26')).toBeNull();
   });
 
   it('renders fallback when performance is not found', () => {
