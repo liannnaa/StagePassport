@@ -7,6 +7,9 @@ const mockUsePerformances = jest.fn();
 const mockUpdateConcertPerformances = jest.fn();
 const mockSyncGenresForArtist = jest.fn();
 const mockDeleteConcertPerformances = jest.fn();
+const mockAddConcertPerformances = jest.fn();
+const mockAddTagOption = jest.fn();
+const mockAddDirectly = jest.fn();
 const navigation = {
   getState: () => ({
     routes: [{ name: 'MainTabs' }, { name: 'GroupedPerformances' }, { name: 'ConcertForm' }],
@@ -22,7 +25,7 @@ jest.mock('../../features/performances/context/PerformancesContext', () => ({
 }));
 
 jest.mock('../../features/catalog/hooks/useDirectCatalogAdd', () => ({
-  useDirectCatalogAdd: () => ({ addDirectly: jest.fn() }),
+  useDirectCatalogAdd: () => ({ addDirectly: mockAddDirectly }),
 }));
 
 jest.mock('@react-native-community/datetimepicker', () => () => null);
@@ -40,8 +43,22 @@ jest.mock('../../components/AppScrollView', () => {
 jest.mock('../../components/TopSheetModal', () => () => null);
 jest.mock('../../features/venues/components/AddVenueModal', () => () => null);
 jest.mock('../../features/billings/components/AddBillingModal', () => () => null);
-jest.mock('../../features/tags/components/AddTagModal', () => () => null);
-jest.mock('../../features/tags/components/TagMultiSelectField', () => () => null);
+jest.mock('../../features/tags/components/AddTagModal', () => {
+  const React = require('react');
+  const { Text } = require('react-native');
+  return ({ visible, onSave }: any) =>
+    visible ? React.createElement(Text, { testID: 'AddTagModal', onSave }) : null;
+});
+jest.mock('../../features/tags/components/TagMultiSelectField', () => {
+  const React = require('react');
+  const { Text } = require('react-native');
+  return ({ label = 'Tags', tags, onAddTag, onRemoveTag, onClearTags, onAddNew }: any) =>
+    React.createElement(
+      Text,
+      { testID: label, onAddTag, onRemoveTag, onClearTags, onAddNew },
+      tags.join(',')
+    );
+});
 jest.mock('../../features/genres/components/AddGenreModal', () => () => null);
 jest.mock('../../features/genres/components/AddSubGenreModal', () => () => null);
 
@@ -93,6 +110,8 @@ function mockConcert(performances: unknown[]) {
     getSubGenreOptionsByGenreId: () => [{ id: 'indie|dream pop', name: 'Dream Pop' }],
     getPerformancesByShowId: () => performances,
     updateConcertPerformances: mockUpdateConcertPerformances,
+    addConcertPerformances: mockAddConcertPerformances,
+    addTagOption: mockAddTagOption,
     deleteConcertPerformances: mockDeleteConcertPerformances,
     syncGenresForArtist: mockSyncGenresForArtist,
     getArtistGenreDefault: (artistName: string) => artistGenres[artistName],
@@ -112,6 +131,7 @@ describe('ConcertFormScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockUpdateConcertPerformances.mockResolvedValue(undefined);
+    mockAddConcertPerformances.mockResolvedValue(undefined);
   });
 
   it('keeps the concert venue when the first performance has none', async () => {
@@ -250,6 +270,174 @@ describe('ConcertFormScreen', () => {
 
       expect(genreAndSubGenre(screen)).toEqual(['Rock', 'Punk']);
     });
+  });
+
+  describe('concert tags', () => {
+    const faye = { ...foxPerformance, tags: ['Rain'] };
+    const lomelda = { ...foxPerformance, id: 'p2', artist: 'Lomelda', tags: ['friend', 'Opener'] };
+
+    function concertTags(screen: ReturnType<typeof render>) {
+      return screen.getByTestId('Concert Tags').props.children;
+    }
+
+    function artistTags(screen: ReturnType<typeof render>) {
+      return screen.getAllByTestId('Tags').map((field) => field.props.children);
+    }
+
+    it('adds a concert tag to every artist once and keeps their own tags', async () => {
+      mockConcert([faye, lomelda]);
+      const screen = render(tree());
+
+      fireEvent(screen.getByTestId('Concert Tags'), 'addTag', 'Friend');
+
+      expect(concertTags(screen)).toBe('Friend');
+      expect(artistTags(screen)).toEqual(['Rain,Friend', 'friend,Opener']);
+
+      await act(async () => {
+        fireEvent.press(screen.getByText('Save Changes'));
+      });
+
+      expect(mockUpdateConcertPerformances).toHaveBeenCalledWith(
+        showId,
+        expect.objectContaining({
+          artists: [
+            expect.objectContaining({ tags: ['Rain', 'Friend'] }),
+            expect.objectContaining({ tags: ['friend', 'Opener'] }),
+          ],
+        })
+      );
+    });
+
+    it('tags every artist in a new concert', async () => {
+      mockConcert([]);
+      const screen = render(tree({ mode: 'add' }));
+
+      fireEvent.press(screen.getByText('Add Artist'));
+      fireEvent(screen.getByTestId('Concert Tags'), 'addTag', 'Friend');
+      await act(async () => {
+        fireEvent.press(screen.getByText('Add Concert'));
+      });
+
+      expect(mockAddConcertPerformances).toHaveBeenCalledWith(
+        expect.objectContaining({
+          artists: [
+            expect.objectContaining({ tags: ['Friend'] }),
+            expect.objectContaining({ tags: ['Friend'] }),
+          ],
+        })
+      );
+    });
+
+    it('starts with the tags every saved performance shares', () => {
+      mockConcert([{ ...faye, tags: ['Rain', 'Friend'] }, lomelda]);
+      const screen = render(tree());
+
+      expect(concertTags(screen)).toBe('Friend');
+    });
+
+    it("doesn't treat a single performance's tags as concert tags", () => {
+      mockConcert([faye]);
+      const screen = render(tree());
+
+      fireEvent.press(screen.getByText('Add Artist'));
+
+      expect(concertTags(screen)).toBe('');
+      expect(artistTags(screen)).toEqual(['Rain', '']);
+    });
+
+    it.each([
+      ['removing it', 'removeTag', 'Friend'],
+      ['clearing the field', 'clearTags', undefined],
+    ])('takes concert tags off every artist when %s', (_name, event, tagName) => {
+      mockConcert([{ ...faye, tags: ['Rain', 'Friend'] }, lomelda]);
+      const screen = render(tree());
+
+      fireEvent(screen.getByTestId('Concert Tags'), event, tagName);
+
+      expect(concertTags(screen)).toBe('');
+      expect(artistTags(screen)).toEqual(['Rain', 'Opener']);
+    });
+
+    it("starts a new artist with the concert tags but not another artist's own", () => {
+      mockConcert([faye, lomelda]);
+      const screen = render(tree());
+
+      fireEvent(screen.getByTestId('Concert Tags'), 'addTag', 'Friend');
+      fireEvent.press(screen.getByText('Add Artist'));
+
+      expect(artistTags(screen)[2]).toBe('Friend');
+    });
+
+    it.each([
+      ['removes it', 'removeTag', 'Friend', ['Rain', 'friend,Opener', '']],
+      ['clears their tags', 'clearTags', undefined, ['', 'friend,Opener', '']],
+    ])(
+      'drops a tag from the concert field when one artist %s',
+      (_name, event, tagName, expected) => {
+        mockConcert([faye, lomelda]);
+        const screen = render(tree());
+
+        fireEvent(screen.getByTestId('Concert Tags'), 'addTag', 'Friend');
+        fireEvent(screen.getAllByTestId('Tags')[0], event, tagName);
+        fireEvent.press(screen.getByText('Add Artist'));
+
+        expect(concertTags(screen)).toBe('');
+        expect(artistTags(screen)).toEqual(expected);
+      }
+    );
+
+    it("changes one artist's tags without touching the others", () => {
+      mockConcert([faye, lomelda]);
+      const screen = render(tree());
+
+      fireEvent(screen.getAllByTestId('Tags')[0], 'addTag', 'Solo');
+
+      expect(concertTags(screen)).toBe('');
+      expect(artistTags(screen)).toEqual(['Rain,Solo', 'friend,Opener']);
+    });
+
+    it('creates a new tag from the concert field', () => {
+      mockAddDirectly.mockImplementation(({ value, onSuccess }) =>
+        onSuccess({ id: 'best friend', name: value })
+      );
+      mockConcert([faye, lomelda]);
+      const screen = render(tree());
+
+      fireEvent(screen.getByTestId('Concert Tags'), 'addNew', 'Best Friend');
+
+      expect(mockAddDirectly).toHaveBeenCalledWith(
+        expect.objectContaining({ value: 'Best Friend', addOption: mockAddTagOption })
+      );
+      expect(concertTags(screen)).toBe('Best Friend');
+      expect(artistTags(screen)).toEqual(['Rain,Best Friend', 'friend,Opener,Best Friend']);
+    });
+
+    it.each([
+      [
+        'the concert field',
+        'Concert Tags',
+        'Best Friend',
+        ['Rain,Best Friend', 'friend,Opener,Best Friend'],
+      ],
+      ['one artist', 'Tags', '', ['Rain,Best Friend', 'friend,Opener']],
+    ])(
+      'adds a tag from the add sheet to %s',
+      async (_name, fieldLabel, expectedConcert, expectedArtists) => {
+        mockAddTagOption.mockResolvedValue({ id: 'best friend', name: 'Best Friend' });
+        mockConcert([faye, lomelda]);
+        const screen = render(tree());
+
+        fireEvent(screen.getAllByTestId(fieldLabel)[0], 'addNew', '');
+        await act(async () => {
+          await screen.getByTestId('AddTagModal').props.onSave('Best Friend');
+        });
+
+        expect(mockAddTagOption).toHaveBeenCalledWith('Best Friend');
+        expect(screen.queryByTestId('AddTagModal')).toBeNull();
+        expect(concertTags(screen)).toBe(expectedConcert);
+        expect(artistTags(screen)).toEqual(expectedArtists);
+      }
+    );
   });
 
   describe('delete', () => {
