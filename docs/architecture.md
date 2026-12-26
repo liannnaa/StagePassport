@@ -23,7 +23,7 @@ Code is grouped by feature under `src/features/`: `auth`, `performances`, `catal
 * **Screens** show lists, detail screens, and forms.
 * **Hooks and context** hold app state. `PerformancesContext` and `usePerformancesData` keep every collection in memory for the signed-in user. `usePerformanceActions` and `useCatalogActions` handle saves and deletes.
 * **Services and utils** hold the rules that don't need Firestore, such as building show IDs, grouping performances into concerts and artists, search, sorting, and dates.
-* **Repositories** (`src/features/*/repository/`) are the only code that calls Firestore. Each one reads, listens to, and writes one or two collections.
+* **Repositories** (`src/features/*/repository/`) are the only code that calls Firestore, apart from `userDataService.ts`, which deletes an account's data. Each one reads, listens to, and writes one or two collections.
 
 ## Authentication
 

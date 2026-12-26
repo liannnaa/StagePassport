@@ -54,7 +54,6 @@ Screens read and write through feature repositories in `src/features/*/repositor
 - **Fast cold starts:** each collection is saved on the device, so the app shows the last sync right away and then listens for live updates.
 - **Batched writes:** saving a whole concert or all of an artist's performances, such as tagging every artist at a show, writes in batches of up to 450.
 - **Repairs after sync:** once all of an account's data has synced, the app fixes saved show IDs, sort keys, and catalog entries that don't match the current rules.
-- **Separate environments:** development and preview builds use their own Firebase project, and a config check stops a build from using the wrong one. See [docs/environments.md](docs/environments.md).
 
 ---
 

@@ -99,5 +99,4 @@ Stage Passport is actively under development. The roadmap below reflects planned
 - CI/CD improvements
 - Performance benchmarking
 - End-to-end testing
-- API documentation
 - Architecture documentation
