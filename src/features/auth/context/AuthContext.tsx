@@ -8,6 +8,7 @@ import React, {
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { auth } from '../services/firebase';
 import {
+  deleteAccount,
   logInWithEmail,
   logOut,
   signUpWithEmail,
@@ -32,6 +33,7 @@ type AuthContextValue = {
   signUp: (email: string, password: string) => Promise<void>;
   logIn: (email: string, password: string) => Promise<void>;
   logOut: () => Promise<void>;
+  deleteAccount: (password: string) => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
 };
 
@@ -88,6 +90,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await logOut();
   }
 
+  async function handleDeleteAccount(password: string) {
+    await deleteAccount(password);
+  }
+
   async function handleResetPassword(email: string) {
     await sendResetPassword(email);
   }
@@ -101,6 +107,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signUp: handleSignUp,
       logIn: handleLogIn,
       logOut: handleLogOut,
+      deleteAccount: handleDeleteAccount,
       resetPassword: handleResetPassword,
     }),
     [user, cachedUid, isInitializing]
