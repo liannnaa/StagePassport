@@ -9,7 +9,11 @@ export default function AppGate({
 }: {
   children: React.ReactNode;
 }) {
-  const { isInitializing, isAuthenticated } = useAuth();
+  const { cachedUid, isInitializing, isAuthenticated } = useAuth();
+
+  if (isAuthenticated || cachedUid) {
+    return <>{children}</>;
+  }
 
   if (isInitializing) {
     return (
@@ -19,11 +23,7 @@ export default function AppGate({
     );
   }
 
-  if (!isAuthenticated) {
-    return <AuthScreen />;
-  }
-
-  return <>{children}</>;
+  return <AuthScreen />;
 }
 
 const styles = StyleSheet.create({

@@ -1,8 +1,8 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import ScreenContainer from '../../../components/ScreenContainer';
-import AppScrollView from '../../../components/AppScrollView';
+import AppFlatList from '../../../components/AppFlatList';
 import SearchBar from '../../../components/SearchBar';
 import SortPills, { SortOption } from '../../../components/SortPills';
 import EmptyState from '../../../components/EmptyState';
@@ -12,6 +12,7 @@ import { usePerformances } from '../context/PerformancesContext';
 import { SortMode } from '../utils/performanceSort';
 import { openAddMenu } from '../utils/openAddMenu';
 import ResultCount from '../components/ResultCount';
+import { markStartup } from '../../../utils/startupTiming';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'PerformanceList'>;
 
@@ -32,6 +33,10 @@ export default function PerformanceListScreen({ navigation }: Props) {
     setSortMode,
     performances,
   } = usePerformances();
+
+  useEffect(() => {
+    if (!isLoading) markStartup('list shown');
+  }, [isLoading]);
 
   if (isLoading) {
     return (
@@ -64,7 +69,7 @@ export default function PerformanceListScreen({ navigation }: Props) {
       <SearchBar
         value={searchQuery}
         onChangeText={setSearchQuery}
-        placeholder="Search artist, show name, venue, city..."
+        placeholder="Search artist, show name, venue, city, date..."
       />
 
       <SortPills
@@ -86,10 +91,13 @@ export default function PerformanceListScreen({ navigation }: Props) {
           body="Try a different search or add a new performance."
         />
       ) : (
-        <AppScrollView contentContainerStyle={styles.listContent}>
-          {filteredPerformances.map((item) => (
+        <AppFlatList
+          data={filteredPerformances}
+          keyExtractor={(item) => item.id}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.listContent}
+          renderItem={({ item }) => (
             <PerformanceCard
-              key={item.id}
               performance={item}
               onPress={() =>
                 navigation.navigate('PerformanceDetail', {
@@ -97,8 +105,8 @@ export default function PerformanceListScreen({ navigation }: Props) {
                 })
               }
             />
-          ))}
-        </AppScrollView>
+          )}
+        />
       )}
     </ScreenContainer>
   );

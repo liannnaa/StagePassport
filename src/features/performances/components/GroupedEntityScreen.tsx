@@ -1,7 +1,7 @@
 import React from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import ScreenContainer from '../../../components/ScreenContainer';
-import AppScrollView from '../../../components/AppScrollView';
+import AppFlatList from '../../../components/AppFlatList';
 import SearchBar from '../../../components/SearchBar';
 import SortPills, { SortOption } from '../../../components/SortPills';
 import EmptyState from '../../../components/EmptyState';
@@ -23,7 +23,8 @@ type Props<TSort extends string, TItem> = {
   emptyBody: string;
   onSettingsPress: () => void;
   onAddPress: () => void;
-  renderItem: (item: TItem) => React.ReactNode;
+  keyExtractor: (item: TItem) => string;
+  renderItem: (item: TItem) => React.ReactElement;
   filteredGroupsLength: number;
   groupsLength: number;
   singularName: string;
@@ -45,6 +46,7 @@ export default function GroupedEntityScreen<TSort extends string, TItem>({
   emptyBody,
   onSettingsPress,
   onAddPress,
+  keyExtractor,
   renderItem,
   filteredGroupsLength,
   groupsLength,
@@ -101,9 +103,13 @@ export default function GroupedEntityScreen<TSort extends string, TItem>({
       {items.length === 0 ? (
         <EmptyState title={emptyTitle} body={emptyBody} />
       ) : (
-        <AppScrollView contentContainerStyle={styles.listContent}>
-          {items.map(renderItem)}
-        </AppScrollView>
+        <AppFlatList
+          data={items}
+          keyExtractor={keyExtractor}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.listContent}
+          renderItem={({ item }) => renderItem(item)}
+        />
       )}
     </ScreenContainer>
   );

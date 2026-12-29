@@ -1,9 +1,6 @@
 import { Performance } from '../types/performance';
 import { ArtistGenreDefault } from '../types/performanceContextTypes';
-
-function normalizeArtistName(value: string): string {
-  return value.trim().toLowerCase();
-}
+import { normalizeArtistName } from '../utils/artistName';
 
 export function getArtistGenreDefaultFromPerformances(
   performances: Performance[],

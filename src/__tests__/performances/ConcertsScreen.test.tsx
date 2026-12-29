@@ -39,14 +39,6 @@ jest.mock('../../components/ScreenContainer', () => {
   };
 });
 
-jest.mock('../../components/AppScrollView', () => {
-  const React = require('react');
-
-  return function MockAppScrollView({ children }: any) {
-    return React.createElement(React.Fragment, null, children);
-  };
-});
-
 jest.mock('../../components/SearchBar', () => {
   const React = require('react');
   const { TextInput } = require('react-native');
@@ -186,5 +178,28 @@ describe('ConcertsScreen', () => {
     fireEvent.press(screen.getByText('Oldest'));
 
     expect(mockSetConcertSortMode).toHaveBeenCalledWith('oldest');
+  });
+
+  it('renders only the first cards of a long list', () => {
+    const groups = Array.from({ length: 50 }, (_, index) => ({
+      ...mockConcertGroups[0],
+      showId: `show-${index}`,
+      showName: `Show ${index}`,
+    }));
+
+    mockUsePerformances.mockReturnValue({
+      filteredConcertGroups: groups,
+      concertGroups: groups,
+      concertSearchQuery: '',
+      setConcertSearchQuery: mockSetConcertSearchQuery,
+      concertSortMode: 'newest',
+      setConcertSortMode: mockSetConcertSortMode,
+      isLoading: false,
+    });
+
+    const screen = render(<ConcertsScreen />);
+
+    expect(screen.getByText('Show 0')).toBeTruthy();
+    expect(screen.queryByText('Show 49')).toBeNull();
   });
 });

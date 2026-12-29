@@ -1,12 +1,5 @@
-export function normalizeTagText(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+import { normalizeCatalogText } from '../../catalog/utils/catalogKeys';
 
 export function buildTagKey(name: string): string {
-  return normalizeTagText(name);
+  return normalizeCatalogText(name);
 }

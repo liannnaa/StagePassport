@@ -46,9 +46,9 @@ export default function ArtistsScreen() {
       emptyBody="Try a different search or add performances first."
       onSettingsPress={() => navigation.navigate('Settings')}
       onAddPress={() => openAddMenu(navigation)}
+      keyExtractor={(item) => item.artistName}
       renderItem={(item) => (
         <ArtistGroupCard
-          key={item.artistName}
           group={item}
           onPress={() =>
             navigation.navigate('GroupedPerformances', {

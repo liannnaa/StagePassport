@@ -85,18 +85,19 @@ export const venueOptionsRepository = {
 
   subscribe(
     userId: string,
-    onData: (items: VenueOption[]) => void,
+    onData: (items: VenueOption[], fromCache: boolean) => void,
     onError?: (error: Error) => void
   ): () => void {
     const q = query(venueCollection(userId), orderBy('venueName'));
 
     return onSnapshot(
       q,
+      { includeMetadataChanges: true },
       (snapshot) => {
         const items = snapshot.docs.map((item) =>
           mapVenue(item.id, item.data() as Partial<VenueDoc>)
         );
-        onData(items);
+        onData(items, snapshot.metadata.fromCache);
       },
       (error) => onError?.(error)
     );

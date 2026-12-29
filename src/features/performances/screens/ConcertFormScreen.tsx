@@ -19,11 +19,13 @@ import SearchablePickerField, {
 import AddVenueModal from '../../venues/components/AddVenueModal';
 import { RootStackParamList } from '../../../navigation/types';
 import { usePerformances } from '../context/PerformancesContext';
+import { closeAfterDelete } from '../utils/closeAfterDelete';
 import { formatStoredDate, parseStoredDate } from '../utils/dates';
+import { getGenreAfterArtistChange } from '../utils/genreAutofill';
 import { colors, radius, spacing } from '../../../theme/tokens';
 import FormField from '../components/FormField';
 import TagMultiSelectField from '../../tags/components/TagMultiSelectField';
-import { addUniqueTag, removeTag } from '../../tags/utils/tagSelection';
+import { addUniqueTag, hasTag, removeTag } from '../../tags/utils/tagSelection';
 import { useDirectCatalogAdd } from '../../catalog/hooks/useDirectCatalogAdd';
 import AddBillingModal from '../../billings/components/AddBillingModal';
 import AddTagModal from '../../tags/components/AddTagModal';
@@ -48,13 +50,13 @@ type ConcertArtistRow = {
   genreWasEdited: boolean;
 };
 
-function createEmptyRow(): ConcertArtistRow {
+function createEmptyRow(tags: string[] = []): ConcertArtistRow {
   return {
     id: Math.random().toString(36).slice(2),
     performanceId: undefined,
     artist: '',
     billing: '',
-    tags: [],
+    tags,
     genre: '',
     subGenre: '',
     selectedGenreId: null,
@@ -103,7 +105,17 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
   }, [getPerformancesByShowId, isEditMode, route.params]);
 
   const initialValues = useMemo(() => {
-    const first = existingPerformances[0];
+    const first =
+      existingPerformances.find((performance) => performance.venue.trim()) ??
+      existingPerformances[0];
+
+    const [firstPerformance, ...otherPerformances] = existingPerformances;
+    const sharedTags =
+      existingPerformances.length > 1
+        ? firstPerformance.tags.filter((tag) =>
+            otherPerformances.every((performance) => hasTag(performance.tags, tag))
+          )
+        : [];
 
     return {
       showName: first?.showName ?? '',
@@ -124,6 +136,7 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
               genreWasEdited: false,
             }))
           : [createEmptyRow()],
+      concertTags: sharedTags,
     };
   }, [existingPerformances, genreOptions]);
 
@@ -152,12 +165,14 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
   const [activeRowIdForSubGenre, setActiveRowIdForSubGenre] = useState<string | null>(null);
 
   const [rows, setRows] = useState<ConcertArtistRow[]>(initialValues.rows);
+  const [concertTags, setConcertTags] = useState<string[]>(initialValues.concertTags);
+  const [isConcertTagTarget, setIsConcertTagTarget] = useState(false);
 
   const [isAddVenueModalVisible, setIsAddVenueModalVisible] = useState(false);
   const [pendingVenueSearchText, setPendingVenueSearchText] = useState('');
 
   useEffect(() => {
-    if (!isEditMode) return;
+    if (!isEditMode || existingPerformances.length === 0) return;
 
     setShowName(initialValues.showName);
     setVenue(initialValues.venue);
@@ -165,7 +180,8 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
     setDate(initialValues.date);
     setDraftDate(initialValues.date);
     setRows(initialValues.rows);
-  }, [isEditMode, initialValues]);
+    setConcertTags(initialValues.concertTags);
+  }, [isEditMode, existingPerformances, initialValues]);
 
   const formattedDate = formatStoredDate(date);
 
@@ -204,6 +220,7 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
   }
 
   function removeTagFromRow(rowId: string, tagName: string) {
+    setConcertTags((current) => removeTag(current, tagName));
     setRows((current) =>
       current.map((row) =>
         row.id === rowId
@@ -216,9 +233,38 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
     );
   }
 
+  function clearRowTags(rowId: string) {
+    setConcertTags([]);
+    updateRow(rowId, { tags: [] });
+  }
+
+  function addConcertTag(tagName: string) {
+    setConcertTags((current) => addUniqueTag(current, tagName));
+    setRows((current) =>
+      current.map((row) => ({ ...row, tags: addUniqueTag(row.tags, tagName) }))
+    );
+  }
+
+  function removeConcertTag(tagName: string) {
+    setConcertTags((current) => removeTag(current, tagName));
+    setRows((current) =>
+      current.map((row) => ({ ...row, tags: removeTag(row.tags, tagName) }))
+    );
+  }
+
+  function clearConcertTags() {
+    setConcertTags([]);
+    setRows((current) =>
+      current.map((row) => ({
+        ...row,
+        tags: row.tags.filter((tag) => !hasTag(concertTags, tag)),
+      }))
+    );
+  }
+
   function addArtistRow() {
     if (isSaving) return;
-    setRows((current) => [...current, createEmptyRow()]);
+    setRows((current) => [...current, createEmptyRow(concertTags)]);
   }
 
   function removeArtistRow(id: string) {
@@ -233,16 +279,18 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
       current.map((row) => {
         if (row.id !== rowId) return row;
 
-        const nextGenre = row.genre.trim() || defaultGenre?.genre || '';
-        const nextSubGenre = row.subGenre.trim() || defaultGenre?.subGenre || '';
+        const next = getGenreAfterArtistChange(
+          row,
+          artistName,
+          defaultGenre,
+          existingPerformances.find((item) => item.id === row.performanceId)
+        );
 
         return {
           ...row,
+          ...next,
           artist: artistName,
-          genre: nextGenre,
-          subGenre: nextSubGenre,
-          selectedGenreId: getGenreIdByName(nextGenre),
-          genreWasEdited: row.genreWasEdited,
+          selectedGenreId: getGenreIdByName(next.genre),
         };
       })
     );
@@ -308,6 +356,7 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
 
   async function handleSave() {
     if (isSaving) return;
+    let closed = false;
 
     try {
       setIsSaving(true);
@@ -335,19 +384,27 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
         await addConcertPerformances(payload);
       }
 
-      await syncEditedArtistGenres();
+      try {
+        await syncEditedArtistGenres();
+      } catch {
+        Alert.alert(
+          'Concert saved',
+          "The genre wasn't updated on some artists' other performances."
+        );
+      }
 
       if (navigation.canGoBack()) {
         navigation.goBack();
       } else {
         navigation.navigate('MainTabs');
       }
+      closed = true;
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Something went wrong.';
       Alert.alert('Save failed', message);
     } finally {
-      setIsSaving(false);
+      if (!closed) setIsSaving(false);
     }
   }
 
@@ -372,25 +429,23 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
   }
 
   async function handleDeleteConfirmed(editShowId: string) {
+    let closed = false;
+
     try {
       setIsSaving(true);
       await deleteConcertPerformances(editShowId);
-
-      if (navigation.canGoBack()) {
-        navigation.goBack();
-      } else {
-        navigation.navigate('MainTabs');
-      }
+      closeAfterDelete(navigation, (screen) => screen.name === 'GroupedPerformances');
+      closed = true;
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Something went wrong.';
       Alert.alert('Delete failed', message);
     } finally {
-      setIsSaving(false);
+      if (!closed) setIsSaving(false);
     }
   }
 
-  if (isEditMode && existingPerformances.length === 0) {
+  if (isEditMode && existingPerformances.length === 0 && !isSaving) {
     return (
       <ScreenContainer
         showHeader
@@ -461,8 +516,40 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
           onPress={openDatePicker}
         />
 
+        <TagMultiSelectField
+          label="Concert Tags"
+          tags={concertTags}
+          options={tagPickerOptions}
+          onAddTag={addConcertTag}
+          onRemoveTag={removeConcertTag}
+          onClearTags={clearConcertTags}
+          onAddNew={(searchText) => {
+            const trimmed = searchText.trim();
+            if (!trimmed) {
+              setPendingTagSearchText('');
+              setIsConcertTagTarget(true);
+              setIsAddTagModalVisible(true);
+              return;
+            }
+
+            const existing = findExistingOption(tagPickerOptions, trimmed);
+            if (existing) {
+              Alert.alert('Using existing option');
+              addConcertTag(existing.title);
+              return;
+            }
+
+            addDirectly({
+              value: trimmed,
+              addOption: addTagOption,
+              onSuccess: (added) => addConcertTag(added.name),
+              errorTitle: 'Unable to add tag',
+            });
+          }}
+        />
+
         <Text style={styles.lockedHelperText}>
-          Changes to show name, venue, city, and date will update every performance in this concert.
+          Changes to show name, venue, city, date, and concert tags will update every performance in this concert.
         </Text>
 
         <TopSheetModal
@@ -560,7 +647,7 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
                 options={tagPickerOptions}
                 onAddTag={(tagName) => addTagToRow(row.id, tagName)}
                 onRemoveTag={(tagName) => removeTagFromRow(row.id, tagName)}
-                onClearTags={() => updateRow(row.id, { tags: [] })}
+                onClearTags={() => clearRowTags(row.id)}
                 onAddNew={(searchText) => {
                   const trimmed = searchText.trim();
                   if (!trimmed) {
@@ -626,6 +713,7 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
                       genre: existing.title,
                       selectedGenreId: existing.id,
                       subGenre: '',
+                      genreWasEdited: true,
                     });
                     return;
                   }
@@ -638,6 +726,7 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
                         genre: added.name,
                         selectedGenreId: added.id,
                         subGenre: '',
+                        genreWasEdited: true,
                       }),
                     errorTitle: 'Unable to add genre',
                   });
@@ -683,7 +772,7 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
                   const existing = findExistingOption(subGenrePickerOptions, trimmed);
                   if (existing) {
                     Alert.alert('Using existing option');
-                    updateRow(row.id, { subGenre: existing.title });
+                    updateRow(row.id, { subGenre: existing.title, genreWasEdited: true });
                     return;
                   }
 
@@ -817,6 +906,7 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
         onClose={() => {
           setIsAddTagModalVisible(false);
           setActiveRowIdForTag(null);
+          setIsConcertTagTarget(false);
         }}
         onSave={async (newTagName) => {
           const existing = findExistingOption(tagPickerOptions, newTagName);
@@ -824,24 +914,30 @@ export default function ConcertFormScreen({ route, navigation }: Props) {
           if (existing) {
             Alert.alert('Using existing option');
 
-            if (activeRowIdForTag) {
+            if (isConcertTagTarget) {
+              addConcertTag(existing.title);
+            } else if (activeRowIdForTag) {
               addTagToRow(activeRowIdForTag, existing.title);
             }
 
             setIsAddTagModalVisible(false);
             setActiveRowIdForTag(null);
+            setIsConcertTagTarget(false);
             return;
           }
 
           try {
             const added = await addTagOption(newTagName);
 
-            if (activeRowIdForTag) {
+            if (isConcertTagTarget) {
+              addConcertTag(added.name);
+            } else if (activeRowIdForTag) {
               addTagToRow(activeRowIdForTag, added.name);
             }
 
             setIsAddTagModalVisible(false);
             setActiveRowIdForTag(null);
+            setIsConcertTagTarget(false);
           } catch (error) {
             Alert.alert(
               'Unable to add tag',

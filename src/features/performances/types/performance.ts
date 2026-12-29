@@ -4,6 +4,7 @@ export type Performance = {
     venue: string;
     city: string;
     date: string; // MM-DD-YY
+    dateSortKey?: string; // YYYY-MM-DD, recalculated on every save
     billing: string;
     tags: string[];
     genre: string;

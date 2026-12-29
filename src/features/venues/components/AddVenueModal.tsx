@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Alert, StyleSheet, View } from 'react-native';
 import AppTextInput from '../../../components/AppTextInput';
 import TopSheetModal from '../../../components/TopSheetModal';
 import { colors, radius, spacing } from '../../../theme/tokens';
@@ -8,7 +8,7 @@ type AddVenueModalProps = {
   visible: boolean;
   initialVenueName?: string;
   onClose: () => void;
-  onSave: (venueName: string, city: string) => void;
+  onSave: (venueName: string, city: string) => void | Promise<void>;
 };
 
 export default function AddVenueModal({
@@ -19,9 +19,11 @@ export default function AddVenueModal({
 }: AddVenueModalProps) {
   const [venueName, setVenueName] = useState(initialVenueName);
   const [city, setCity] = useState('');
+  const isSaving = useRef(false);
 
   useEffect(() => {
     if (visible) {
+      isSaving.current = false;
       setVenueName(initialVenueName);
       setCity('');
     }
@@ -33,12 +35,28 @@ export default function AddVenueModal({
     onClose();
   }
 
-  function handleSave() {
-    if (!venueName.trim() || !city.trim()) return;
+  async function handleSave() {
+    if (isSaving.current) return;
 
-    onSave(venueName.trim(), city.trim());
-    setVenueName(initialVenueName);
-    setCity('');
+    const trimmedName = venueName.trim();
+    const trimmedCity = city.trim();
+
+    if (!trimmedName || !trimmedCity) {
+      const message = trimmedName
+        ? 'City is required.'
+        : trimmedCity
+          ? 'Venue name is required.'
+          : 'Venue name and city are required.';
+      Alert.alert('Missing required fields', message);
+      return;
+    }
+
+    isSaving.current = true;
+    try {
+      await onSave(trimmedName, trimmedCity);
+    } finally {
+      isSaving.current = false;
+    }
   }
 
   return (

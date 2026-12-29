@@ -1,6 +1,6 @@
 {
   "name": "stagepassport",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
@@ -29,7 +29,6 @@
     "expo-secure-store": "~15.0.8",
     "expo-status-bar": "~3.0.9",
     "firebase": "^12.10.0",
-    "firebase-admin": "^13.8.0",
     "react": "19.1.0",
     "react-native": "0.81.5",
     "react-native-safe-area-context": "~5.6.0",

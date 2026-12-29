@@ -1,12 +1,5 @@
-export function normalizeBillingText(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+import { normalizeCatalogText } from '../../catalog/utils/catalogKeys';
 
 export function buildBillingKey(name: string): string {
-  return normalizeBillingText(name);
+  return normalizeCatalogText(name);
 }

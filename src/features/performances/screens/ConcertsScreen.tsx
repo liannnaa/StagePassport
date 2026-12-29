@@ -46,9 +46,9 @@ export default function ConcertsScreen() {
       emptyBody="Try a different search or add performances first."
       onSettingsPress={() => navigation.navigate('Settings')}
       onAddPress={() => openAddMenu(navigation)}
+      keyExtractor={(item) => item.showId}
       renderItem={(item) => (
         <ConcertGroupCard
-          key={item.showId}
           group={item}
           onPress={() =>
             navigation.navigate('GroupedPerformances', {

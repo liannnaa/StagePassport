@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import ScreenContainer from '../../../components/ScreenContainer';
@@ -7,7 +7,9 @@ import EmptyState from '../../../components/EmptyState';
 import PerformanceCard from '../components/PerformanceCard';
 import { RootStackParamList } from '../../../navigation/types';
 import { usePerformances } from '../context/PerformancesContext';
+import { getArtistDisplayName, normalizeArtistName } from '../utils/artistName';
 import { getBillingPriority } from '../utils/billingPriority';
+import { getGroupKey } from '../utils/grouping';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'GroupedPerformances'>;
 
@@ -17,12 +19,22 @@ export default function GroupedPerformancesScreen({
 }: Props) {
   const { performances } = usePerformances();
   const params = route.params;
+  const shownIdsRef = useRef<string[]>([]);
+
+  // Editing a concert or artist can change its key, so find it again by the performances last shown.
+  const groupKey = useMemo(() => {
+    const openedKey =
+      params.mode === 'concert' ? params.showId : normalizeArtistName(params.artistName);
+
+    if (performances.some((item) => getGroupKey(item, params.mode) === openedKey)) return openedKey;
+
+    const moved = performances.find((item) => shownIdsRef.current.includes(item.id));
+
+    return moved ? getGroupKey(moved, params.mode) : openedKey;
+  }, [performances, params]);
 
   const groupedPerformances = useMemo(() => {
-    const items =
-      params.mode === 'concert'
-        ? performances.filter((performance) => performance.showId === params.showId)
-        : performances.filter((performance) => performance.artist === params.artistName);
+    const items = performances.filter((item) => getGroupKey(item, params.mode) === groupKey);
 
     if (params.mode !== 'concert') return items;
 
@@ -32,12 +44,21 @@ export default function GroupedPerformancesScreen({
 
       return a.artist.localeCompare(b.artist);
     });
-  }, [performances, params]);
+  }, [performances, params, groupKey]);
+
+  useEffect(() => {
+    shownIdsRef.current = groupedPerformances.map((item) => item.id);
+  }, [groupedPerformances]);
+
+  const title =
+    params.mode === 'concert'
+      ? groupedPerformances[0]?.showName ?? params.title
+      : getArtistDisplayName(groupedPerformances) || params.title;
 
   return (
     <ScreenContainer
       showHeader
-      title={params.title}
+      title={title}
       subtitle={`${groupedPerformances.length} performance${
         groupedPerformances.length === 1 ? '' : 's'
       }`}
@@ -48,14 +69,14 @@ export default function GroupedPerformancesScreen({
         if (params.mode === 'concert') {
           navigation.navigate('ConcertForm', {
             mode: 'edit',
-            showId: params.showId,
+            showId: groupKey,
           });
           return;
         }
 
         navigation.navigate('ArtistForm', {
           mode: 'edit',
-          artistName: params.artistName,
+          artistName: title,
         });
       }}
     >

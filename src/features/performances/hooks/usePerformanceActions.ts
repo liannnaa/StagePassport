@@ -10,7 +10,8 @@ import {
 
 import { performancesRepository } from '../repository/performancesRepository';
 
-import { buildShowId } from '../utils/showId';
+import { normalizeArtistName } from '../utils/artistName';
+import { buildShowId, resolveShowIds } from '../utils/showId';
 
 import {
   normalizeArtistPerformanceRows,
@@ -19,7 +20,7 @@ import {
   toPerformanceWithShowId,
 } from '../services/performancePayloadService';
 
-import { syncCatalogOptions as syncCatalogOptionsService } from '../services/catalogSyncService';
+import { syncCatalogAfterSave } from '../services/syncCatalogAfterSave';
 
 type AuthUser = {
   uid: string;
@@ -76,13 +77,13 @@ function withArtistGenreDefault<T extends { artist: string; genre: string; subGe
 ): T {
   const defaultGenre = getArtistGenreDefault(row.artist);
 
-  if (!defaultGenre) {
+  if (!defaultGenre || row.genre.trim()) {
     return row;
   }
 
   return {
     ...row,
-    genre: row.genre.trim() || defaultGenre.genre,
+    genre: defaultGenre.genre,
     subGenre: row.subGenre.trim() || defaultGenre.subGenre,
   };
 }
@@ -105,7 +106,7 @@ export function usePerformanceActions({
 
       const id = await performancesRepository.insert(user.uid, performance);
 
-      await syncCatalogOptionsService(user.uid, [
+      await syncCatalogAfterSave(user.uid, [
         {
           venue: performance.venue,
           city: performance.city,
@@ -135,7 +136,7 @@ export function usePerformanceActions({
         updatedPerformance
       );
 
-      await syncCatalogOptionsService(user.uid, [
+      await syncCatalogAfterSave(user.uid, [
         {
           venue: updatedPerformance.venue,
           city: updatedPerformance.city,
@@ -188,11 +189,11 @@ export function usePerformanceActions({
         throw new Error('You must be logged in to delete an artist.');
       }
 
-      const normalizedArtistName = artistName.trim().toLowerCase();
+      const normalizedArtistName = normalizeArtistName(artistName);
 
       const rowsToDelete = performances.filter(
         (performance) =>
-          performance.artist.trim().toLowerCase() === normalizedArtistName
+          normalizeArtistName(performance.artist) === normalizedArtistName
       );
 
       if (rowsToDelete.length === 0) {
@@ -221,11 +222,11 @@ export function usePerformanceActions({
 
   const getPerformancesByArtistName = useCallback(
     (artistName: string) => {
-      const normalizedArtistName = artistName.trim().toLowerCase();
+      const normalizedArtistName = normalizeArtistName(artistName);
 
       return performances.filter(
         (performance) =>
-          performance.artist.trim().toLowerCase() === normalizedArtistName
+          normalizeArtistName(performance.artist) === normalizedArtistName
       );
     },
     [performances]
@@ -269,11 +270,11 @@ export function usePerformanceActions({
         })
       );
 
+      const showIds = resolveShowIds([...performances, normalizedShared]);
+      const showId = showIds[performances.length];
+
       const existingRowsForConcert = performances.filter(
-        (performance) =>
-          performance.showName.trim().toLowerCase() ===
-            normalizedShared.showName.toLowerCase() &&
-          performance.date.trim() === normalizedShared.date
+        (_, index) => showIds[index] === showId
       );
 
       const existingKeys = new Set(
@@ -305,11 +306,6 @@ export function usePerformanceActions({
         throw new Error('These artists are already saved for this concert.');
       }
 
-      const showId = buildShowId(
-        normalizedShared.showName,
-        normalizedShared.date
-      );
-
       const performanceRows = rowsToInsert.map((row) => ({
         artist: row.artist,
         venue: normalizedShared.venue,
@@ -328,7 +324,7 @@ export function usePerformanceActions({
       try {
         await performancesRepository.insertMany(user.uid, performanceRows);
 
-        await syncCatalogOptionsService(
+        await syncCatalogAfterSave(
           user.uid,
           performanceRows.map((row) => ({
             venue: row.venue,
@@ -382,10 +378,7 @@ export function usePerformanceActions({
         throw new Error('Add at least one artist.');
       }
 
-      const nextShowId = buildShowId(
-        normalizedShared.showName,
-        normalizedShared.date
-      );
+      const nextShowId = buildShowId(normalizedShared);
 
       const existingIds = new Set(existingConcertRows.map((row) => row.id));
 
@@ -448,7 +441,7 @@ export function usePerformanceActions({
           performancesRepository.insertMany(user.uid, insertPayloads),
         ]);
 
-        await syncCatalogOptionsService(user.uid, [
+        await syncCatalogAfterSave(user.uid, [
           ...updatePayloads.map((item) => ({
             venue: item.performance.venue,
             city: item.performance.city,
@@ -518,7 +511,7 @@ export function usePerformanceActions({
         tags: row.tags,
         genre: row.genre,
         subGenre: row.subGenre,
-        showId: buildShowId(row.showName, row.date),
+        showId: buildShowId(row),
       }));
 
       isSavingArtistRef.current = true;
@@ -526,7 +519,7 @@ export function usePerformanceActions({
       try {
         await performancesRepository.insertMany(user.uid, performanceRows);
 
-        await syncCatalogOptionsService(
+        await syncCatalogAfterSave(
           user.uid,
           performanceRows.map((row) => ({
             venue: row.venue,
@@ -562,8 +555,7 @@ export function usePerformanceActions({
 
       const existingArtistRows = performances.filter(
         (performance) =>
-          performance.artist.trim().toLowerCase() ===
-          artistName.trim().toLowerCase()
+          normalizeArtistName(performance.artist) === normalizeArtistName(artistName)
       );
 
       if (existingArtistRows.length === 0) {
@@ -608,7 +600,7 @@ export function usePerformanceActions({
           tags: row.tags,
           genre: row.genre,
           subGenre: row.subGenre,
-          showId: buildShowId(row.showName, row.date),
+          showId: buildShowId(row),
         },
       }));
 
@@ -622,7 +614,7 @@ export function usePerformanceActions({
         tags: row.tags,
         genre: row.genre,
         subGenre: row.subGenre,
-        showId: buildShowId(row.showName, row.date),
+        showId: buildShowId(row),
       }));
 
       isSavingArtistRef.current = true;
@@ -637,7 +629,7 @@ export function usePerformanceActions({
           performancesRepository.insertMany(user.uid, insertPayloads),
         ]);
 
-        await syncCatalogOptionsService(user.uid, [
+        await syncCatalogAfterSave(user.uid, [
           ...updatePayloads.map((item) => ({
             venue: item.performance.venue,
             city: item.performance.city,

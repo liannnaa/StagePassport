@@ -8,6 +8,28 @@ import {
 } from '../../features/performances/services/performancePayloadService';
 
 describe('performancePayloadService', () => {
+  it('gives different shows on the same date different show ids', () => {
+    const payload = {
+      artist: 'Artist',
+      venue: '',
+      city: '',
+      date: '09-22-18',
+      billing: '',
+      tags: [],
+      genre: '',
+      subGenre: '',
+    };
+    const showIdFor = (show: { showName: string; venue?: string; city?: string }) =>
+      toPerformanceWithShowId({ ...payload, ...show }).showId;
+
+    expect(showIdFor({ showName: '÷' })).not.toBe(showIdFor({ showName: '初恋' }));
+    expect(
+      showIdFor({ showName: 'Holiday Show', venue: 'Fox Theatre', city: 'Atlanta' })
+    ).not.toBe(
+      showIdFor({ showName: 'Holiday Show', venue: 'Roadrunner', city: 'Boston' })
+    );
+  });
+
   it('adds a showId to a performance payload', () => {
     const result = toPerformanceWithShowId({
       artist: 'Faye Webster',
@@ -24,7 +46,7 @@ describe('performancePayloadService', () => {
     expect(result).toEqual(
       expect.objectContaining({
         artist: 'Faye Webster',
-        showId: 'atlanta-show-2026-05-01',
+        showId: 'atlanta-show|2026-05-01|fox-theatre|atlanta',
       })
     );
   });

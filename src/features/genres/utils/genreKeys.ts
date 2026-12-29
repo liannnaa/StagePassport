@@ -1,10 +1,7 @@
+import { normalizeCatalogText } from '../../catalog/utils/catalogKeys';
+
 export function normalizeGenreText(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return normalizeCatalogText(value);
 }
 
 export function buildGenreKey(name: string): string {

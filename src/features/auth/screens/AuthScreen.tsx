@@ -12,22 +12,10 @@ import AppScrollView from '../../../components/AppScrollView';
 import AppTextInput from '../../../components/AppTextInput';
 import { colors, radius, spacing } from '../../../theme/tokens';
 import { useAuth } from '../context/AuthContext';
+import { getErrorCode } from '../utils/authErrors';
 import { isValidEmail, validatePassword } from '../utils/authValidation';
 
 type AuthMode = 'login' | 'signup';
-
-function getErrorCode(error: unknown): string | null {
-  if (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    typeof (error as { code?: unknown }).code === 'string'
-  ) {
-    return (error as { code: string }).code;
-  }
-
-  return null;
-}
 
 export default function AuthScreen() {
   const { logIn, signUp, resetPassword } = useAuth();

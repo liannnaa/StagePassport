@@ -1,5 +1,6 @@
 import React from 'react';
-import { render, waitFor } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { act, render, waitFor } from '@testing-library/react-native';
 import {
   PerformancesProvider,
   usePerformances,
@@ -12,6 +13,8 @@ const mockPerformancesInsert = jest.fn();
 const mockPerformancesUpdate = jest.fn();
 const mockPerformancesDelete = jest.fn();
 const mockPerformancesUpdateGenresByArtist = jest.fn();
+const mockPerformancesUpdateShowIds = jest.fn();
+const mockPerformancesUpdateDateSortKeys = jest.fn();
 const mockPerformancesGetAll = jest.fn();
 const mockPerformancesGetById = jest.fn();
 
@@ -58,6 +61,10 @@ afterAll(() => {
   console.error = originalError;
 });
 
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock')
+);
+
 jest.mock('../../features/auth/context/AuthContext', () => ({
   useAuth: () => mockUseAuth(),
 }));
@@ -70,6 +77,9 @@ jest.mock('../../features/performances/repository/performancesRepository', () =>
     delete: (...args: any[]) => mockPerformancesDelete(...args),
     updateGenresByArtist: (...args: any[]) =>
       mockPerformancesUpdateGenresByArtist(...args),
+    updateShowIds: (...args: any[]) => mockPerformancesUpdateShowIds(...args),
+    updateDateSortKeys: (...args: any[]) =>
+      mockPerformancesUpdateDateSortKeys(...args),
     getAll: (...args: any[]) => mockPerformancesGetAll(...args),
     getById: (...args: any[]) => mockPerformancesGetById(...args),
   },
@@ -126,7 +136,7 @@ function makePerformance(overrides: Record<string, any> = {}) {
     tags: [],
     genre: 'Indie',
     subGenre: 'Indie Pop',
-    showId: 'atlanta-show-04-21-26',
+    showId: 'atlanta-show|04-21-26|fox-theatre|atlanta',
     showName: 'Atlanta Show',
     ...overrides,
   };
@@ -173,8 +183,9 @@ async function renderProviderAndGetContext() {
 }
 
 describe('PerformancesContext', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.clearAllMocks();
+    await AsyncStorage.clear();
 
     mockUseAuth.mockReturnValue({
       user: {
@@ -256,6 +267,8 @@ describe('PerformancesContext', () => {
     mockPerformancesUpdate.mockResolvedValue(undefined);
     mockPerformancesDelete.mockResolvedValue(undefined);
     mockPerformancesUpdateGenresByArtist.mockResolvedValue(undefined);
+    mockPerformancesUpdateShowIds.mockResolvedValue(undefined);
+    mockPerformancesUpdateDateSortKeys.mockResolvedValue(undefined);
 
     mockVenueDelete.mockResolvedValue(undefined);
     mockDeleteGenre.mockResolvedValue(undefined);
@@ -580,6 +593,10 @@ describe('PerformancesContext', () => {
   });
 
   it('does nothing when syncGenresForArtist is called with a blank artist name', async () => {
+    mockPerformancesSubscribe.mockImplementation((_uid, onData) => {
+      onData([]);
+      return jest.fn();
+    });
     const contextValue = await renderProviderAndGetContext();
 
     await contextValue.syncGenresForArtist('   ', 'Indie', 'Indie Pop');
@@ -679,5 +696,417 @@ describe('PerformancesContext', () => {
     expect(() => render(<BadConsumer />)).toThrow(
       'usePerformances must be used within a PerformancesProvider'
     );
+  });
+
+  describe('device cache', () => {
+    const cachedPerformance = makePerformance({ id: 'cached' });
+
+    const payload = {
+      artist: 'Faye Webster',
+      venue: '',
+      city: '',
+      date: '04-21-26',
+      billing: '',
+      tags: [],
+      genre: '',
+      subGenre: '',
+      showName: 'Atlanta Show',
+    };
+
+    let latest: ReturnType<typeof usePerformances>;
+    let renderedIds: string[][] = [];
+
+    function cacheKey(userId: string) {
+      return `stagepassport.cache.v1.${userId}.performances`;
+    }
+
+    async function seedCache(userId: string, items: unknown[]) {
+      await AsyncStorage.setItem(cacheKey(userId), JSON.stringify(items));
+    }
+
+    function tree() {
+      return (
+        <PerformancesProvider>
+          <TestConsumer
+            onReady={(value) => {
+              latest = value;
+              renderedIds.push(value.performances.map((item) => item.id));
+            }}
+          />
+        </PerformancesProvider>
+      );
+    }
+
+    async function renderProvider() {
+      const view = render(tree());
+      await act(async () => {});
+      return view;
+    }
+
+    function emitPerformances(items: unknown[], fromCache: boolean) {
+      const onData = mockPerformancesSubscribe.mock.lastCall![1];
+      return act(async () => onData(items, fromCache));
+    }
+
+    const catalogSubscribes = [
+      mockVenueSubscribe,
+      mockGenresSubscribe,
+      mockSubGenresSubscribe,
+      mockBillingsSubscribe,
+      mockTagsSubscribe,
+    ];
+
+    function emitCatalog(subscribes = catalogSubscribes, fromCache = false) {
+      return act(async () =>
+        subscribes.forEach((subscribe) => subscribe.mock.lastCall![1]([], fromCache))
+      );
+    }
+
+    function shownIds() {
+      return latest.performances.map((item) => item.id);
+    }
+
+    beforeEach(() => {
+      setupEmptySubscriptions();
+    });
+
+    it('shows cached data before any snapshot arrives', async () => {
+      await seedCache('user-1', [cachedPerformance]);
+      await renderProvider();
+
+      expect(shownIds()).toEqual(['cached']);
+      expect(latest.isLoading).toBe(false);
+    });
+
+    it('keeps loading when there is no cache', async () => {
+      await renderProvider();
+
+      expect(latest.performances).toEqual([]);
+      expect(latest.isLoading).toBe(true);
+    });
+
+    it.each([
+      ['empty', []],
+      ['partial', [makePerformance({ id: 'pending' })]],
+    ])('ignores offline snapshots over cached data (%s)', async (_name, items) => {
+      await seedCache('user-1', [cachedPerformance]);
+      await renderProvider();
+      await emitPerformances(items, true);
+
+      expect(shownIds()).toEqual(['cached']);
+    });
+
+    it('stops loading on an offline snapshot when there is no cache', async () => {
+      await renderProvider();
+      await emitPerformances([], true);
+
+      expect(latest.isLoading).toBe(false);
+      expect(await AsyncStorage.getItem(cacheKey('user-1'))).toBeNull();
+    });
+
+    it('replaces cached data when the server confirms an empty list', async () => {
+      await seedCache('user-1', [cachedPerformance]);
+      await renderProvider();
+      await emitPerformances([], false);
+
+      expect(latest.performances).toEqual([]);
+      expect(await AsyncStorage.getItem(cacheKey('user-1'))).toBe('[]');
+    });
+
+    it('rewrites the cache on every live snapshot', async () => {
+      await renderProvider();
+      await emitPerformances([makePerformance({ id: 'a' })], false);
+      await emitPerformances([makePerformance({ id: 'b' })], false);
+
+      const saved = JSON.parse((await AsyncStorage.getItem(cacheKey('user-1')))!);
+
+      expect(saved).toEqual([makePerformance({ id: 'b' })]);
+    });
+
+    it('shows offline changes made after the first sync', async () => {
+      await seedCache('user-1', [cachedPerformance]);
+      await renderProvider();
+      await emitPerformances([cachedPerformance], false);
+      await emitPerformances([], true);
+
+      expect(latest.performances).toEqual([]);
+    });
+
+    it('keeps cached data on screen after a listener error', async () => {
+      await seedCache('user-1', [cachedPerformance]);
+      await renderProvider();
+
+      const onError = mockPerformancesSubscribe.mock.lastCall![2];
+      await act(async () => onError(new Error('unavailable')));
+
+      expect(shownIds()).toEqual(['cached']);
+      expect(latest.isLoading).toBe(false);
+    });
+
+    it('rejects writes until the first live snapshot', async () => {
+      const message = 'Still syncing, try again in a moment.';
+
+      await seedCache('user-1', [cachedPerformance]);
+      await renderProvider();
+      await emitPerformances([], true);
+
+      await expect(latest.addPerformance(payload)).rejects.toThrow(message);
+      await expect(latest.deletePerformance('cached')).rejects.toThrow(message);
+      await expect(latest.addTagOption('VIP')).rejects.toThrow(message);
+      expect(mockPerformancesInsert).not.toHaveBeenCalled();
+      expect(mockPerformancesDelete).not.toHaveBeenCalled();
+      expect(mockTagInsert).not.toHaveBeenCalled();
+
+      await emitPerformances([cachedPerformance], false);
+      await latest.addPerformance(payload);
+
+      expect(mockPerformancesInsert).toHaveBeenCalledTimes(1);
+    });
+
+    it('never shows one user the cache of another, even if it loads late', async () => {
+      let finishLateRead!: (raw: string) => void;
+
+      jest.mocked(AsyncStorage.getItem).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishLateRead = resolve;
+          })
+      );
+
+      const view = await renderProvider();
+
+      mockUseAuth.mockReturnValue({ user: { uid: 'user-2' } });
+      view.rerender(tree());
+      await act(async () => finishLateRead(JSON.stringify([cachedPerformance])));
+
+      expect(latest.performances).toEqual([]);
+      expect(latest.isLoading).toBe(true);
+    });
+
+    it('loads cached data before the login is confirmed, without subscribing', async () => {
+      await seedCache('user-1', [cachedPerformance]);
+      mockUseAuth.mockReturnValue({ user: null, cachedUid: 'user-1' });
+      await renderProvider();
+
+      expect(shownIds()).toEqual(['cached']);
+      expect(mockPerformancesSubscribe).not.toHaveBeenCalled();
+      await expect(latest.deletePerformance('cached')).rejects.toThrow(
+        'Still syncing, try again in a moment.'
+      );
+    });
+
+    it('keeps cached data on screen when the login is confirmed', async () => {
+      await seedCache('user-1', [cachedPerformance]);
+      mockUseAuth.mockReturnValue({ user: null, cachedUid: 'user-1' });
+      const view = await renderProvider();
+      renderedIds = [];
+
+      mockUseAuth.mockReturnValue({ user: { uid: 'user-1' }, cachedUid: null });
+      view.rerender(tree());
+      await act(async () => {});
+
+      expect(renderedIds.length).toBeGreaterThan(0);
+      expect(renderedIds.every((ids) => ids.join() === 'cached')).toBe(true);
+      expect(mockPerformancesSubscribe).toHaveBeenCalledTimes(1);
+
+      await emitPerformances([makePerformance({ id: 'live' })], false);
+
+      expect(shownIds()).toEqual(['live']);
+    });
+
+    it('drops cached data when a different user is confirmed', async () => {
+      await seedCache('user-1', [cachedPerformance]);
+      mockUseAuth.mockReturnValue({ user: null, cachedUid: 'user-1' });
+      const view = await renderProvider();
+
+      mockUseAuth.mockReturnValue({ user: { uid: 'user-2' }, cachedUid: null });
+      view.rerender(tree());
+      await act(async () => {});
+
+      expect(latest.performances).toEqual([]);
+      expect(mockPerformancesSubscribe.mock.lastCall![0]).toBe('user-2');
+    });
+
+    it('drops the previous user and relocks writes when the user changes', async () => {
+      const view = await renderProvider();
+      await emitPerformances([makePerformance()], false);
+
+      mockUseAuth.mockReturnValue({ user: { uid: 'user-2' } });
+      view.rerender(tree());
+      await act(async () => {});
+
+      expect(latest.performances).toEqual([]);
+      await expect(latest.deletePerformance('p1')).rejects.toThrow(
+        'Still syncing, try again in a moment.'
+      );
+    });
+
+    describe('show id fixes', () => {
+      const oldPerformance = makePerformance({ showId: 'atlanta-show-04-21-26' });
+
+      it('waits for the sync, then saves only the wrong show ids', async () => {
+        await seedCache('user-1', [oldPerformance]);
+        await renderProvider();
+
+        await emitPerformances(
+          [oldPerformance, makePerformance({ id: 'correct' })],
+          false
+        );
+
+        expect(mockPerformancesUpdateShowIds).not.toHaveBeenCalled();
+
+        await emitCatalog();
+
+        expect(mockPerformancesUpdateShowIds.mock.calls).toEqual([
+          ['user-1', [{ id: 'p1', showId: makePerformance().showId }]],
+        ]);
+      });
+
+      it('writes nothing once the show ids are correct', async () => {
+        await renderProvider();
+        await emitPerformances([oldPerformance], false);
+        await emitCatalog();
+        await emitPerformances([makePerformance()], false);
+
+        expect(mockPerformancesUpdateShowIds).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not retry in a loop after a failure', async () => {
+        mockPerformancesUpdateShowIds.mockRejectedValue(new Error('denied'));
+        await renderProvider();
+        await emitPerformances([oldPerformance], false);
+        await emitCatalog();
+        await emitPerformances([{ ...oldPerformance }], false);
+
+        expect(mockPerformancesUpdateShowIds).toHaveBeenCalledTimes(1);
+        expect(shownIds()).toEqual(['p1']);
+      });
+
+      it("never writes one user's fixes to another", async () => {
+        const view = await renderProvider();
+        await emitPerformances([oldPerformance], false);
+        await emitCatalog();
+        mockPerformancesUpdateShowIds.mockClear();
+
+        mockUseAuth.mockReturnValue({ user: { uid: 'user-2' } });
+        view.rerender(tree());
+        await act(async () => {});
+
+        expect(mockPerformancesUpdateShowIds).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('date sort key fixes', () => {
+      const correct = makePerformance({
+        date: '04-17-98',
+        dateSortKey: '1998-04-17',
+        showId: 'atlanta-show|04-17-98|fox-theatre|atlanta',
+      });
+      const wrong = { ...correct, dateSortKey: '2098-04-17' };
+      const fix = [{ id: 'p1', dateSortKey: '1998-04-17' }];
+
+      it('waits for the sync, then saves only the wrong keys', async () => {
+        await seedCache('user-1', [wrong]);
+        await renderProvider();
+        await emitPerformances([wrong, { ...correct, id: 'correct' }], false);
+
+        expect(mockPerformancesUpdateDateSortKeys).not.toHaveBeenCalled();
+
+        await emitCatalog();
+
+        expect(mockPerformancesUpdateDateSortKeys.mock.calls).toEqual([['user-1', fix]]);
+      });
+
+      it('writes nothing once the keys are correct', async () => {
+        await renderProvider();
+        await emitPerformances([wrong], false);
+        await emitCatalog();
+        await emitPerformances([correct], false);
+
+        expect(mockPerformancesUpdateDateSortKeys).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not retry in a loop after a failure', async () => {
+        mockPerformancesUpdateDateSortKeys.mockRejectedValue(new Error('denied'));
+        await renderProvider();
+        await emitPerformances([wrong], false);
+        await emitCatalog();
+        await emitPerformances([{ ...wrong }], false);
+
+        expect(mockPerformancesUpdateDateSortKeys).toHaveBeenCalledTimes(1);
+        expect(shownIds()).toEqual(['p1']);
+      });
+
+      it("never writes one user's fixes to another", async () => {
+        const view = await renderProvider();
+        await emitPerformances([wrong], false);
+        await emitCatalog();
+        mockPerformancesUpdateDateSortKeys.mockClear();
+
+        mockUseAuth.mockReturnValue({ user: { uid: 'user-2' } });
+        view.rerender(tree());
+        await act(async () => {});
+
+        expect(mockPerformancesUpdateDateSortKeys).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('catalog repair', () => {
+      const budokan = { venue: '日本武道館', city: '東京', genre: '', subGenre: '' };
+      const performance = makePerformance({
+        ...budokan,
+        showId: 'atlanta-show|04-21-26|日本武道館|東京',
+      });
+
+      it('waits for every collection, then repairs once', async () => {
+        await renderProvider();
+        await emitPerformances([performance], false);
+        await emitCatalog(catalogSubscribes, true);
+        await emitCatalog(catalogSubscribes.slice(1));
+
+        expect(mockVenueInsert).not.toHaveBeenCalled();
+
+        await emitCatalog([mockVenueSubscribe]);
+
+        expect(mockVenueInsert.mock.calls).toEqual([['user-1', '日本武道館', '東京']]);
+
+        await emitCatalog();
+        await emitPerformances([performance], false);
+
+        expect(mockVenueInsert).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not retry in a loop after a failure', async () => {
+        const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+        mockVenueInsert.mockRejectedValue(new Error('denied'));
+        await renderProvider();
+        await emitPerformances([performance], false);
+        await emitCatalog();
+        await emitCatalog();
+
+        expect(mockVenueInsert).toHaveBeenCalledTimes(1);
+        expect(shownIds()).toEqual(['p1']);
+        warnSpy.mockRestore();
+      });
+
+      it("never writes one user's catalog to another, and still repairs the next user", async () => {
+        const view = await renderProvider();
+        await emitPerformances([performance], false);
+        await emitCatalog(catalogSubscribes.slice(1));
+        await emitCatalog([mockVenueSubscribe]);
+        mockVenueInsert.mockClear();
+
+        mockUseAuth.mockReturnValue({ user: { uid: 'user-2' } });
+        view.rerender(tree());
+        await act(async () => {});
+
+        expect(mockVenueInsert).not.toHaveBeenCalled();
+
+        await emitPerformances([performance], false);
+        await emitCatalog();
+
+        expect(mockVenueInsert.mock.calls).toEqual([['user-2', '日本武道館', '東京']]);
+      });
+    });
   });
 });

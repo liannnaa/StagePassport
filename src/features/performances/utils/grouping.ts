@@ -1,5 +1,10 @@
 import { Performance, ConcertGroup, ArtistGroup } from '../types/performance';
+import { getArtistDisplayName, normalizeArtistName } from './artistName';
 import { compareStoredDatesDesc } from './dates';
+
+export function getGroupKey(performance: Performance, mode: 'concert' | 'artist'): string {
+  return mode === 'concert' ? performance.showId : normalizeArtistName(performance.artist);
+}
 
 export function groupPerformancesByShowId(performances: Performance[]): ConcertGroup[] {
   const groups = new Map<string, Performance[]>();
@@ -14,7 +19,7 @@ export function groupPerformancesByShowId(performances: Performance[]): ConcertG
     .map(([showId, items]) => {
       const sortedItems = [...items].sort((a, b) => compareStoredDatesDesc(a.date, b.date));
       const first = sortedItems[0];
-      const uniqueArtists = new Set(items.map((item) => item.artist));
+      const uniqueArtists = new Set(items.map((item) => normalizeArtistName(item.artist)));
 
       return {
         showId,
@@ -35,13 +40,13 @@ export function groupPerformancesByArtist(
   const groups = new Map<string, Performance[]>();
 
   for (const performance of performances) {
-    const key = performance.artist;
+    const key = normalizeArtistName(performance.artist);
     const existing = groups.get(key) ?? [];
     existing.push(performance);
     groups.set(key, existing);
   }
 
-  return Array.from(groups.entries()).map(([artistName, items]) => {
+  return Array.from(groups.values()).map((items) => {
     const sortedByLatest = [...items].sort((a, b) =>
       compareStoredDatesDesc(a.date, b.date)
     );
@@ -50,7 +55,7 @@ export function groupPerformancesByArtist(
     const first = items[0];
 
     return {
-      artistName,
+      artistName: getArtistDisplayName(items),
       performances: items,
       performanceCount: items.length,
       latestDate: latest?.date,

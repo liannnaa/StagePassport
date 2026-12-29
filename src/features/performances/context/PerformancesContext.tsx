@@ -18,12 +18,25 @@ const PerformancesContext = createContext<PerformancesContextValue | undefined>(
   undefined
 );
 
+function blockWhile<Args extends unknown[], Result>(
+  isBlocked: boolean,
+  write: (...args: Args) => Promise<Result>
+) {
+  return async (...args: Args): Promise<Result> => {
+    if (isBlocked) {
+      throw new Error('Still syncing, try again in a moment.');
+    }
+
+    return write(...args);
+  };
+}
+
 export function PerformancesProvider({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const { user } = useAuth();
+  const { user, cachedUid } = useAuth();
 
   const {
     performances,
@@ -33,8 +46,9 @@ export function PerformancesProvider({
     billingOptions,
     tagOptions,
     isLoading,
+    isSynced,
     refresh,
-  } = usePerformancesData(user);
+  } = usePerformancesData(user, cachedUid);
 
   const {
     filteredPerformances,
@@ -124,6 +138,8 @@ export function PerformancesProvider({
     getArtistGenreDefault,
   });
 
+  const isSyncing = Boolean(user || cachedUid) && !isSynced;
+
   const value = useMemo<PerformancesContextValue>(
     () => ({
       performances,
@@ -162,51 +178,52 @@ export function PerformancesProvider({
 
       getArtistGenreDefault,
 
-      addPerformance,
-      updatePerformance,
-      deletePerformance,
-      deleteConcertPerformances,
-      deleteArtistPerformances,
+      addPerformance: blockWhile(isSyncing, addPerformance),
+      updatePerformance: blockWhile(isSyncing, updatePerformance),
+      deletePerformance: blockWhile(isSyncing, deletePerformance),
+      deleteConcertPerformances: blockWhile(isSyncing, deleteConcertPerformances),
+      deleteArtistPerformances: blockWhile(isSyncing, deleteArtistPerformances),
       getPerformanceById,
 
-      addConcertPerformances,
-      updateConcertPerformances,
+      addConcertPerformances: blockWhile(isSyncing, addConcertPerformances),
+      updateConcertPerformances: blockWhile(isSyncing, updateConcertPerformances),
       getPerformancesByShowId,
 
-      addArtistPerformances,
-      updateArtistPerformances,
+      addArtistPerformances: blockWhile(isSyncing, addArtistPerformances),
+      updateArtistPerformances: blockWhile(isSyncing, updateArtistPerformances),
       getPerformancesByArtistName,
 
       getCatalogUsage,
-      removeCatalogValueFromPerformance,
-      replaceCatalogValue,
+      removeCatalogValueFromPerformance: blockWhile(isSyncing, removeCatalogValueFromPerformance),
+      replaceCatalogValue: blockWhile(isSyncing, replaceCatalogValue),
 
-      addVenueOption,
-      deleteVenueOption,
+      addVenueOption: blockWhile(isSyncing, addVenueOption),
+      deleteVenueOption: blockWhile(isSyncing, deleteVenueOption),
       isVenueOptionInUse,
 
-      addGenreOption,
-      deleteGenreOption,
+      addGenreOption: blockWhile(isSyncing, addGenreOption),
+      deleteGenreOption: blockWhile(isSyncing, deleteGenreOption),
       isGenreOptionInUse,
 
       getSubGenreOptionsByGenreId,
       getAllSubGenreOptions,
-      addSubGenreOption,
-      deleteSubGenreOption,
+      addSubGenreOption: blockWhile(isSyncing, addSubGenreOption),
+      deleteSubGenreOption: blockWhile(isSyncing, deleteSubGenreOption),
       isSubGenreOptionInUse,
       getGenreById,
 
-      addBillingOption,
-      deleteBillingOption,
+      addBillingOption: blockWhile(isSyncing, addBillingOption),
+      deleteBillingOption: blockWhile(isSyncing, deleteBillingOption),
       isBillingOptionInUse,
 
-      addTagOption,
-      deleteTagOption,
+      addTagOption: blockWhile(isSyncing, addTagOption),
+      deleteTagOption: blockWhile(isSyncing, deleteTagOption),
       isTagOptionInUse,
 
-      syncGenresForArtist,
+      syncGenresForArtist: blockWhile(isSyncing, syncGenresForArtist),
     }),
     [
+      isSyncing,
       performances,
       filteredPerformances,
       concertGroups,

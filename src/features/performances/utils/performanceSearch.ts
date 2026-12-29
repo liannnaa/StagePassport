@@ -11,7 +11,7 @@ export function matchesPerformanceSearch(performance: Performance, query: string
     performance.city.toLowerCase().includes(normalized) ||
     performance.genre.toLowerCase().includes(normalized) ||
     performance.subGenre.toLowerCase().includes(normalized) ||
-    performance.showId.toLowerCase().includes(normalized) ||
+    performance.date.toLowerCase().includes(normalized) ||
     (performance.showName?.toLowerCase().includes(normalized) ?? false)
   );
 }

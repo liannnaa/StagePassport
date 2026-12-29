@@ -61,6 +61,16 @@ describe('groupPerformancesByShowId', () => {
     expect(result[0].artistCount).toBe(1);
   });
 
+  it('counts spellings that differ only by case as one artist', () => {
+    const [faye, sameShow] = performances;
+    const result = groupPerformancesByShowId([
+      faye,
+      { ...sameShow, artist: 'faye webster' },
+    ]);
+
+    expect(result[0].artistCount).toBe(1);
+  });
+
   it('sorts groups by newest date first', () => {
     const result = groupPerformancesByShowId(performances);
 
@@ -100,5 +110,20 @@ describe('groupPerformancesByArtist', () => {
 
     expect(fayeGroup?.genre).toBe('Indie');
     expect(fayeGroup?.subGenre).toBe('Indie Pop');
+  });
+
+  it('groups spellings that differ only by case or outer spaces', () => {
+    const [faye, , mitski] = performances;
+    const result = groupPerformancesByArtist([
+      { ...mitski, id: '4', artist: 'mitski' },
+      mitski,
+      { ...mitski, id: '5', artist: ' Mitski ' },
+      faye,
+    ]);
+
+    expect(result.map((group) => [group.artistName, group.performanceCount])).toEqual([
+      ['Mitski', 3],
+      ['Faye Webster', 1],
+    ]);
   });
 });

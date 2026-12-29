@@ -13,7 +13,7 @@ export function toPerformanceWithShowId(
 ): Omit<Performance, 'id'> {
   return {
     ...payload,
-    showId: buildShowId(payload.showName, payload.date),
+    showId: buildShowId(payload),
   };
 }
 

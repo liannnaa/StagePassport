@@ -106,7 +106,6 @@ function MainTabs() {
         name="Performances"
         component={PerformancesStackNavigator}
         options={{
-          lazy: false,
           tabBarIcon: ({ color, size }) => (
             <TabIcon
               source={require('./assets/icons/microphone.png')}
@@ -121,7 +120,6 @@ function MainTabs() {
         name="Concerts"
         component={ConcertsScreen}
         options={{
-          lazy: false,
           tabBarIcon: ({ color, size }) => (
             <TabIcon
               source={require('./assets/icons/ticket.png')}
@@ -136,7 +134,6 @@ function MainTabs() {
         name="Artists"
         component={ArtistsScreen}
         options={{
-          lazy: false,
           tabBarIcon: ({ color, size }) => (
             <TabIcon
               source={require('./assets/icons/guitar.png')}

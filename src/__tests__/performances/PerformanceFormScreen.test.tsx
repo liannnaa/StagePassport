@@ -1,6 +1,6 @@
 import React from 'react';
 import { Alert, TextInput } from 'react-native';
-import { render, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render, fireEvent, waitFor } from '@testing-library/react-native';
 import PerformanceFormScreen from '../../features/performances/screens/PerformanceFormScreen';
 import { Performance } from '../../features/performances/types/performance';
 import { SubGenreOption } from '../../features/genres/types/genre';
@@ -20,18 +20,25 @@ const mockAddTagOption = jest.fn();
 const mockDeletePerformance = jest.fn();
 const mockUpdateConcertPerformances = jest.fn();
 
-const mockFindMatchingPerformanceByShowId = jest.fn<
+const mockFindMatchingPerformanceByShow = jest.fn<
   Performance | undefined,
-  [Performance[], string | undefined, string]
+  [Performance[], Performance | undefined, { showName: string; date: string }]
 >();
 
-const mockFindMatchingPerformanceByArtist = jest.fn<
-  Performance | undefined,
-  [Performance[], string | undefined, string]
+const mockGetArtistGenreDefault = jest.fn<
+  { genre: string; subGenre: string } | undefined,
+  [string]
 >();
+
+let mockPerformances: Performance[] = [];
 
 const navigation = {
+  getState: jest.fn(() => ({
+    routes: [{ name: 'MainTabs' }, { name: 'PerformanceDetail' }, { name: 'PerformanceForm' }] as any[],
+  })),
+  canGoBack: () => true,
   goBack: jest.fn(),
+  pop: jest.fn(),
   navigate: jest.fn(),
 };
 
@@ -345,34 +352,21 @@ jest.mock('../../features/billings/components/AddBillingModal', () => {
 });
 
 jest.mock('../../features/venues/utils/venueMatching', () => ({
-  findMatchingPerformanceByShowId: (
+  findMatchingPerformanceByShow: (
     performances: Performance[],
-    currentPerformanceId: string | undefined,
-    showId: string
+    currentPerformance: Performance | undefined,
+    show: { showName: string; date: string }
   ) =>
-    mockFindMatchingPerformanceByShowId(
+    mockFindMatchingPerformanceByShow(
       performances,
-      currentPerformanceId,
-      showId
-    ),
-}));
-
-jest.mock('../../features/genres/utils/artistGenreMatching', () => ({
-  findMatchingPerformanceByArtist: (
-    performances: Performance[],
-    currentPerformanceId: string | undefined,
-    artist: string
-  ) =>
-    mockFindMatchingPerformanceByArtist(
-      performances,
-      currentPerformanceId,
-      artist
+      currentPerformance,
+      show
     ),
 }));
 
 jest.mock('../../features/performances/context/PerformancesContext', () => ({
   usePerformances: () => ({
-    performances: [],
+    performances: mockPerformances,
 
     venueOptions: [
       {
@@ -388,6 +382,11 @@ jest.mock('../../features/performances/context/PerformancesContext', () => ({
         id: 'indie',
         name: 'Indie',
         normalizedName: 'indie',
+      },
+      {
+        id: 'rock',
+        name: 'Rock',
+        normalizedName: 'rock',
       },
     ],
 
@@ -422,6 +421,7 @@ jest.mock('../../features/performances/context/PerformancesContext', () => ({
     updateConcertPerformances: mockUpdateConcertPerformances,
 
     syncGenresForArtist: mockSyncGenresForArtist,
+    getArtistGenreDefault: (artistName: string) => mockGetArtistGenreDefault(artistName),
 
     getPerformanceById: mockGetPerformanceById,
 
@@ -443,8 +443,8 @@ describe('PerformanceFormScreen', () => {
         normalizedKey: 'indie|indie pop',
       },
     ]);
-    mockFindMatchingPerformanceByShowId.mockReturnValue(undefined);
-    mockFindMatchingPerformanceByArtist.mockReturnValue(undefined);
+    mockFindMatchingPerformanceByShow.mockReturnValue(undefined);
+    mockGetArtistGenreDefault.mockReturnValue(undefined);
   });
 
   function getInputs(screen: ReturnType<typeof render>) {
@@ -474,11 +474,7 @@ describe('PerformanceFormScreen', () => {
       );
     });
 
-    expect(mockSyncGenresForArtist).toHaveBeenCalledWith(
-      'Faye Webster',
-      '',
-      ''
-    );
+    expect(mockSyncGenresForArtist).not.toHaveBeenCalled();
     expect(navigation.goBack).toHaveBeenCalled();
   });
 
@@ -576,7 +572,7 @@ describe('PerformanceFormScreen', () => {
   });
 
   it('shows locked venue helper text when a matching show id exists', async () => {
-    mockFindMatchingPerformanceByShowId.mockReturnValue({
+    mockFindMatchingPerformanceByShow.mockReturnValue({
       id: 'existing-1',
       artist: 'Faye Webster',
       venue: 'Fox Theatre',
@@ -606,19 +602,7 @@ describe('PerformanceFormScreen', () => {
   });
 
   it('prefills genre and sub-genre when a matching artist exists', async () => {
-    mockFindMatchingPerformanceByArtist.mockReturnValue({
-      id: 'existing-artist-1',
-      artist: 'Faye Webster',
-      venue: '',
-      city: '',
-      date: '04-20-26',
-      billing: '',
-      tags: [],
-      genre: 'Indie',
-      subGenre: 'Indie Pop',
-      showId: 'older-show-04-20-26',
-      showName: 'Older Show',
-    });
+    mockGetArtistGenreDefault.mockReturnValue({ genre: 'Indie', subGenre: 'Indie Pop' });
 
     const screen = await renderScreen({ mode: 'add' });
 
@@ -772,6 +756,28 @@ describe('PerformanceFormScreen', () => {
     });
   });
 
+  it('closes with a separate alert when only the genre copy fails', async () => {
+    mockSyncGenresForArtist.mockRejectedValueOnce(new Error('Copy failed'));
+
+    const screen = await renderScreen({ mode: 'add' });
+
+    const inputs = getInputs(screen);
+    fireEvent.changeText(inputs[0], 'Faye Webster');
+    fireEvent.changeText(inputs[1], 'Atlanta Show');
+
+    fireEvent.press(screen.getByText('Select Genre'));
+    fireEvent.press(screen.getByText('Add Performance'));
+
+    await waitFor(() => {
+      expect(alertSpy).toHaveBeenCalledWith(
+        'Performance saved',
+        "The genre wasn't updated on this artist's other performances."
+      );
+    });
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  });
+
   it('shows save failed alert when updatePerformance rejects in edit mode', async () => {
     mockGetPerformanceById.mockReturnValue({
       id: 'p1',
@@ -807,7 +813,7 @@ describe('PerformanceFormScreen', () => {
   });
 
   it('locks venue when a matching show exists even if venue and city are blank', async () => {
-    mockFindMatchingPerformanceByShowId.mockReturnValue({
+    mockFindMatchingPerformanceByShow.mockReturnValue({
       id: 'existing-1',
       artist: 'Faye Webster',
       venue: '',
@@ -847,20 +853,6 @@ describe('PerformanceFormScreen', () => {
   });
 
   it('does not prefill genre when matching artist has no genre', async () => {
-    mockFindMatchingPerformanceByArtist.mockReturnValue({
-      id: 'existing-artist-1',
-      artist: 'Faye Webster',
-      venue: '',
-      city: '',
-      date: '04-20-26',
-      billing: '',
-      tags: [],
-      genre: '',
-      subGenre: '',
-      showId: 'older-show-04-20-26',
-      showName: 'Older Show',
-    });
-
     const screen = await renderScreen({ mode: 'add' });
 
     const inputs = getInputs(screen);
@@ -918,27 +910,236 @@ describe('PerformanceFormScreen', () => {
     });
   });
 
-  it('cancels the date picker and keeps the original date', async () => {
-    const screen = await renderScreen({ mode: 'add' });
+  describe('genre autofill', () => {
+    const savedRockShow = {
+      id: 'p1',
+      artist: 'Mitski',
+      venue: '',
+      city: '',
+      date: '04-21-26',
+      billing: '',
+      tags: [],
+      genre: 'Rock',
+      subGenre: 'Punk',
+      showId: 'mitski-live|04-21-26||',
+      showName: 'Mitski Live',
+    };
 
-    fireEvent.press(screen.getByText('05-25-26'));
-    fireEvent.press(screen.getByText('Pick New Date'));
-    fireEvent.press(screen.getByText('Cancel Date Picker'));
+    afterEach(() => {
+      mockPerformances = [];
+    });
 
-    await waitFor(() => {
-      expect(screen.getByText('05-25-26')).toBeTruthy();
+    beforeEach(() => {
+      mockPerformances = [
+        { ...savedRockShow, id: 'p2', genre: 'Indie', subGenre: 'Indie Pop' },
+        savedRockShow,
+        { ...savedRockShow, id: 'p3', artist: 'Faye Webster', genre: 'Indie', subGenre: 'Indie Pop' },
+        { ...savedRockShow, id: 'p4', artist: 'Green Day' },
+      ];
+      mockGetSubGenreOptionsByGenreId.mockReturnValue([
+        { id: 'indie|indie pop', genreId: 'indie', name: 'Indie Pop', normalizedKey: 'indie|indie pop' },
+        { id: 'rock|punk', genreId: 'rock', name: 'Punk', normalizedKey: 'rock|punk' },
+      ]);
+      mockGetArtistGenreDefault.mockImplementation(
+        (artistName) =>
+          ({
+            'Faye Webster': { genre: 'Indie', subGenre: 'Indie Pop' },
+            'Green Day': { genre: 'Rock', subGenre: 'Punk' },
+            Mitski: { genre: 'Indie', subGenre: 'Indie Pop' },
+          })[artistName]
+      );
+    });
+
+    it("changes to the new artist's genre and sub-genre", async () => {
+      const screen = await renderScreen({ mode: 'add' });
+      const artistInput = getInputs(screen)[0];
+
+      fireEvent.changeText(artistInput, 'Faye Webster');
+      expect(screen.getByText('Indie')).toBeTruthy();
+      fireEvent.changeText(artistInput, 'Green Day');
+
+      expect(screen.getByText('Rock')).toBeTruthy();
+      expect(screen.getByText('Punk')).toBeTruthy();
+    });
+
+    it('clears both when the new artist has no genre', async () => {
+      const screen = await renderScreen({ mode: 'add' });
+      const artistInput = getInputs(screen)[0];
+
+      fireEvent.changeText(artistInput, 'Faye Webster');
+      fireEvent.changeText(artistInput, 'Nobody');
+
+      expect(screen.getByText('Choose or add a genre')).toBeTruthy();
+      expect(screen.getByText('Select a genre first')).toBeTruthy();
+    });
+
+    it('keeps a genre chosen by hand when the artist changes', async () => {
+      const screen = await renderScreen({ mode: 'add' });
+
+      fireEvent.press(screen.getByText('Select Genre'));
+      fireEvent.changeText(getInputs(screen)[0], 'Green Day');
+
+      expect(screen.getByText('Indie')).toBeTruthy();
+    });
+
+    it("opens a saved performance with its own genre, not the artist's other one", async () => {
+      mockGetPerformanceById.mockReturnValue(savedRockShow);
+
+      const screen = await renderScreen({ mode: 'edit', performanceId: 'p1' });
+
+      expect(screen.getByText('Rock')).toBeTruthy();
+      expect(screen.getByText('Punk')).toBeTruthy();
+    });
+
+    it("copies a cleared genre to the artist's other performances", async () => {
+      mockGetPerformanceById.mockReturnValue(savedRockShow);
+      const screen = await renderScreen({ mode: 'edit', performanceId: 'p1' });
+
+      fireEvent.press(screen.getByText('Clear Genre'));
+      fireEvent.press(screen.getByText('Save Changes'));
+
+      await waitFor(() => {
+        expect(mockSyncGenresForArtist).toHaveBeenCalledWith('Mitski', '', '');
+      });
     });
   });
 
-  it('ignores date picker onChange when no date is selected', async () => {
-    const screen = await renderScreen({ mode: 'add' });
+  describe('date picker', () => {
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date(2026, 4, 25) });
+    });
 
-    fireEvent.press(screen.getByText('05-25-26'));
-    fireEvent.press(screen.getByText('Pick No Date'));
-    fireEvent.press(screen.getByText('Confirm Date Picker'));
+    afterEach(() => {
+      jest.useRealTimers();
+    });
 
-    await waitFor(() => {
-      expect(screen.getByText('05-25-26')).toBeTruthy();
+    it('cancels the date picker and keeps the original date', async () => {
+      const screen = await renderScreen({ mode: 'add' });
+
+      fireEvent.press(screen.getByText('05-25-26'));
+      fireEvent.press(screen.getByText('Pick New Date'));
+      fireEvent.press(screen.getByText('Cancel Date Picker'));
+
+      await waitFor(() => {
+        expect(screen.getByText('05-25-26')).toBeTruthy();
+      });
+    });
+
+    it('ignores date picker onChange when no date is selected', async () => {
+      const screen = await renderScreen({ mode: 'add' });
+
+      fireEvent.press(screen.getByText('05-25-26'));
+      fireEvent.press(screen.getByText('Pick No Date'));
+      fireEvent.press(screen.getByText('Confirm Date Picker'));
+
+      await waitFor(() => {
+        expect(screen.getByText('05-25-26')).toBeTruthy();
+      });
+    });
+  });
+
+  describe('delete', () => {
+    const deleted = {
+      id: 'p1',
+      artist: 'Faye Webster',
+      venue: '',
+      city: '',
+      date: '04-21-26',
+      billing: '',
+      tags: [],
+      genre: '',
+      subGenre: '',
+      showId: 'atlanta-show|04-21-26||',
+      showName: 'Atlanta Show',
+    };
+
+    beforeEach(() => {
+      mockGetPerformanceById.mockReturnValue(deleted);
+    });
+
+    afterEach(() => {
+      mockPerformances = [];
+    });
+
+    function openedFrom(mode: 'concert' | 'artist') {
+      navigation.getState.mockReturnValueOnce({
+        routes: [
+          { name: 'MainTabs' },
+          { name: 'GroupedPerformances', params: { mode } },
+          { name: 'PerformanceDetail' },
+          { name: 'PerformanceForm' },
+        ],
+      });
+    }
+
+    async function pressDelete(choice: 'Delete' | 'Cancel') {
+      const screen = await renderScreen({ mode: 'edit', performanceId: 'p1' });
+      fireEvent.press(screen.getByText('Delete Performance'));
+
+      const buttons = alertSpy.mock.calls[alertSpy.mock.calls.length - 1][2]!;
+      await act(async () => {
+        await buttons.find((button) => button.text === choice)!.onPress?.();
+      });
+
+      return screen;
+    }
+
+    it('goes back past the deleted performance detail screen', async () => {
+      mockDeletePerformance.mockResolvedValue(undefined);
+
+      await pressDelete('Delete');
+
+      expect(mockDeletePerformance).toHaveBeenCalledWith('p1');
+      expect(navigation.pop).toHaveBeenCalledWith(2);
+      expect(navigation.goBack).not.toHaveBeenCalled();
+    });
+
+    it.each(['concert', 'artist'] as const)(
+      "goes back past the %s screen when it was that screen's only performance",
+      async (mode) => {
+        mockDeletePerformance.mockResolvedValue(undefined);
+        mockPerformances = [
+          deleted,
+          { ...deleted, id: 'p2', artist: 'Lomelda', showId: 'other|05-01-26||' },
+        ];
+        openedFrom(mode);
+
+        await pressDelete('Delete');
+
+        expect(navigation.pop).toHaveBeenCalledWith(3);
+      }
+    );
+
+    it.each([
+      ['concert', { artist: 'Lomelda' }],
+      ['artist', { artist: 'faye webster', showId: 'other|05-01-26||' }],
+    ] as const)('stops at the %s screen when other performances are left', async (mode, other) => {
+      mockDeletePerformance.mockResolvedValue(undefined);
+      mockPerformances = [deleted, { ...deleted, id: 'p2', ...other }];
+      openedFrom(mode);
+
+      await pressDelete('Delete');
+
+      expect(navigation.pop).toHaveBeenCalledWith(2);
+    });
+
+    it('stays open when the delete is canceled', async () => {
+      await pressDelete('Cancel');
+
+      expect(mockDeletePerformance).not.toHaveBeenCalled();
+      expect(navigation.pop).not.toHaveBeenCalled();
+      expect(navigation.goBack).not.toHaveBeenCalled();
+    });
+
+    it('stays open when the delete fails', async () => {
+      mockDeletePerformance.mockRejectedValue(new Error('Network failed'));
+
+      const screen = await pressDelete('Delete');
+
+      expect(alertSpy).toHaveBeenLastCalledWith('Delete failed', 'Network failed');
+      expect(navigation.pop).not.toHaveBeenCalled();
+      expect(navigation.goBack).not.toHaveBeenCalled();
+      expect(screen.getByText('Delete Performance')).toBeEnabled();
     });
   });
 

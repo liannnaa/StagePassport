@@ -1,11 +1,17 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import Constants from 'expo-constants';
 import ScreenContainer from '../../../components/ScreenContainer';
 import { useAuth } from '../../auth/context/AuthContext';
+import { DeleteAccountTimeoutError } from '../../auth/services/authService';
+import { getErrorCode } from '../../auth/utils/authErrors';
+import DeleteAccountModal from '../components/DeleteAccountModal';
 import { colors, radius, spacing } from '../../../theme/tokens';
 
 export default function SettingsScreen({ navigation }: any) {
-  const { logOut } = useAuth();
+  const { logOut, deleteAccount } = useAuth();
+  const [isDeleteVisible, setIsDeleteVisible] = useState(false);
+  const { appEnv, firebaseProjectId } = Constants.expoConfig?.extra ?? {};
 
   return (
     <ScreenContainer
@@ -42,9 +48,72 @@ export default function SettingsScreen({ navigation }: any) {
             )
           }
         />
+
+        <SettingsCard
+          title="Delete Account"
+          subtitle="Permanently delete your account and data"
+          destructive
+          onPress={() =>
+            Alert.alert(
+              'Delete account',
+              'This permanently deletes your account and all your shows. It can\'t be undone.',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Continue',
+                  style: 'destructive',
+                  onPress: () => setIsDeleteVisible(true),
+                },
+              ]
+            )
+          }
+        />
+
+        {appEnv !== 'production' && (
+          <Text style={styles.environment}>
+            Firebase project: {firebaseProjectId}
+          </Text>
+        )}
       </View>
+
+      <DeleteAccountModal
+        visible={isDeleteVisible}
+        onClose={() => setIsDeleteVisible(false)}
+        onDelete={async (password) => {
+          try {
+            await deleteAccount(password);
+          } catch (error) {
+            showDeleteError(error);
+          }
+        }}
+      />
     </ScreenContainer>
   );
+}
+
+function showDeleteError(error: unknown) {
+  const errorCode = getErrorCode(error);
+
+  if (
+    errorCode === 'auth/invalid-credential' ||
+    errorCode === 'auth/wrong-password'
+  ) {
+    Alert.alert('Incorrect password', 'The password you entered is incorrect.');
+  } else if (errorCode === 'auth/network-request-failed') {
+    Alert.alert(
+      'No connection',
+      'Nothing was deleted. Check your connection and try again.'
+    );
+  } else if (errorCode === 'auth/too-many-requests') {
+    Alert.alert('Too many attempts', 'Please wait a moment and try again.');
+  } else {
+    Alert.alert(
+      'Couldn\'t finish deleting',
+      error instanceof DeleteAccountTimeoutError
+        ? 'Check your connection and try again. Your account wasn\'t deleted, so you can retry.'
+        : 'Something went wrong. Your account wasn\'t deleted, so you can try again.'
+    );
+  }
 }
 
 function SettingsCard({
@@ -101,5 +170,10 @@ const styles = StyleSheet.create({
   subtitle: {
     color: colors.textSecondary,
     fontSize: 14,
+  },
+  environment: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    textAlign: 'center',
   },
 });

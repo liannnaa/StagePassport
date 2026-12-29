@@ -15,6 +15,7 @@ import {
 
 import { db } from '../../auth/services/firebase';
 import { Performance } from '../types/performance';
+import { toDateSortKey } from '../utils/dates';
 
 const USERS_COLLECTION = 'users';
 const PERFORMANCES_COLLECTION = 'performances';
@@ -22,7 +23,6 @@ const BATCH_WRITE_LIMIT = 450;
 
 type PerformanceDoc = Omit<Performance, 'id'> & {
   artistNormalized?: string;
-  dateSortKey?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 };
@@ -46,23 +46,6 @@ function normalizeText(value: string): string {
   return value.trim().toLowerCase();
 }
 
-function toDateSortKey(date: string): string {
-  const trimmedDate = date.trim();
-
-  // Handles MM-DD-YY or MM-DD-YYYY
-  const dashedParts = trimmedDate.split('-');
-
-  if (dashedParts.length === 3) {
-    const [month, day, year] = dashedParts;
-    const fullYear = year.length === 2 ? `20${year}` : year;
-
-    return `${fullYear}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
-  }
-
-  // Fallback for already-sortable dates like YYYY-MM-DD
-  return trimmedDate;
-}
-
 function normalizePerformanceForWrite(performance: PerformanceWritePayload) {
   return {
     ...performance,
@@ -78,6 +61,7 @@ function mapPerformance(id: string, data: Partial<PerformanceDoc>): Performance 
     venue: data.venue ?? '',
     city: data.city ?? '',
     date: data.date ?? '',
+    dateSortKey: data.dateSortKey,
     billing: data.billing ?? '',
     tags: Array.isArray(data.tags)
       ? data.tags.filter((tag): tag is string => typeof tag === 'string')
@@ -144,19 +128,20 @@ export const performancesRepository = {
 
   subscribe(
     userId: string,
-    onData: (items: Performance[]) => void,
+    onData: (items: Performance[], fromCache: boolean) => void,
     onError?: (error: Error) => void
   ): () => void {
     const q = query(performancesCollection(userId), orderBy('dateSortKey', 'desc'));
 
     return onSnapshot(
       q,
+      { includeMetadataChanges: true },
       (snapshot) => {
         const items = snapshot.docs.map((item) =>
           mapPerformance(item.id, item.data() as Partial<PerformanceDoc>)
         );
 
-        onData(items);
+        onData(items, snapshot.metadata.fromCache);
       },
       (error) => onError?.(error)
     );
@@ -212,6 +197,34 @@ export const performancesRepository = {
     await commitBatchChunks(updates, (batch, chunk) => {
       chunk.forEach(({ id, performance }) => {
         batch.update(performanceDoc(userId, id), toUpdateData(performance));
+      });
+    });
+  },
+
+  async updateShowIds(
+    userId: string,
+    updates: Pick<Performance, 'id' | 'showId'>[]
+  ): Promise<void> {
+    await commitBatchChunks(updates, (batch, chunk) => {
+      chunk.forEach(({ id, showId }) => {
+        batch.update(performanceDoc(userId, id), {
+          showId,
+          updatedAt: serverTimestamp(),
+        });
+      });
+    });
+  },
+
+  async updateDateSortKeys(
+    userId: string,
+    updates: { id: string; dateSortKey: string }[]
+  ): Promise<void> {
+    await commitBatchChunks(updates, (batch, chunk) => {
+      chunk.forEach(({ id, dateSortKey }) => {
+        batch.update(performanceDoc(userId, id), {
+          dateSortKey,
+          updatedAt: serverTimestamp(),
+        });
       });
     });
   },

@@ -1,0 +1,160 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+
+    	match /performances/{performanceId} {
+        allow read: if isOwner(userId);
+
+        allow create, update: if isOwner(userId)
+          && request.resource.data.keys().hasOnly([
+            'artist',
+            'artistNormalized',
+            'venue',
+            'city',
+            'date',
+            'dateSortKey',
+            'billing',
+            'tag',
+            'tags',
+            'genre',
+            'subGenre',
+            'showId',
+            'showName',
+            'createdAt',
+            'updatedAt'
+          ])
+          && request.resource.data.keys().hasAll([
+            'artist',
+            'artistNormalized',
+            'venue',
+            'city',
+            'date',
+            'dateSortKey',
+            'genre',
+            'subGenre',
+            'showId',
+            'showName',
+            'createdAt',
+            'updatedAt'
+          ])
+
+          && request.resource.data.artist is string
+          && request.resource.data.artist.size() > 0
+          && request.resource.data.artistNormalized is string
+          && request.resource.data.showName is string
+          && request.resource.data.showName.size() > 0
+          && request.resource.data.showId is string
+          && request.resource.data.date is string
+          && request.resource.data.dateSortKey is string
+          && request.resource.data.venue is string
+          && request.resource.data.city is string
+          && request.resource.data.genre is string
+          && request.resource.data.subGenre is string
+
+          && (
+            !('billing' in request.resource.data) ||
+            request.resource.data.billing is string
+          )
+          && (
+            !('tag' in request.resource.data) ||
+            request.resource.data.tag is string
+          )
+          && (
+            !('tags' in request.resource.data) ||
+            request.resource.data.tags is list
+          );
+
+        allow delete: if isOwner(userId);
+      }
+      
+
+      match /venues/{venueId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.keys().hasOnly([
+            'venueName',
+            'city',
+            'normalizedKey',
+            'createdAt',
+            'updatedAt'
+          ])
+          && request.resource.data.venueName is string
+          && request.resource.data.city is string
+          && request.resource.data.normalizedKey is string;
+        allow delete: if isOwner(userId);
+      }
+
+      match /genres/{genreId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.keys().hasOnly([
+            'name',
+            'normalizedName',
+            'createdAt',
+            'updatedAt'
+          ])
+          && request.resource.data.name is string
+          && request.resource.data.normalizedName is string;
+        allow delete: if isOwner(userId);
+      }
+
+      match /subGenres/{subGenreId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.keys().hasOnly([
+            'genreId',
+            'name',
+            'normalizedKey',
+            'createdAt',
+            'updatedAt'
+          ])
+          && request.resource.data.genreId is string
+          && request.resource.data.name is string
+          && request.resource.data.normalizedKey is string;
+        allow delete: if isOwner(userId);
+      }
+
+      match /billings/{billingId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.keys().hasOnly([
+            'name',
+            'normalizedName',
+            'createdAt',
+            'updatedAt'
+          ])
+          && request.resource.data.name is string
+          && request.resource.data.normalizedName is string;
+        allow delete: if isOwner(userId);
+      }
+      
+      match /tags/{tagId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.keys().hasOnly([
+            'name',
+            'normalizedName',
+            'createdAt',
+            'updatedAt'
+          ])
+          && request.resource.data.name is string
+          && request.resource.data.normalizedName is string;
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

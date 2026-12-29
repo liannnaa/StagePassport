@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Alert, StyleSheet, View } from 'react-native';
 import AppTextInput from '../../../components/AppTextInput';
 import TopSheetModal from '../../../components/TopSheetModal';
 import { colors, radius, spacing } from '../../../theme/tokens';
@@ -9,7 +9,7 @@ type AddSubGenreModalProps = {
   genreName: string;
   initialSubGenreName?: string;
   onClose: () => void;
-  onSave: (subGenreName: string) => void;
+  onSave: (subGenreName: string) => void | Promise<void>;
 };
 
 export default function AddSubGenreModal({
@@ -20,9 +20,11 @@ export default function AddSubGenreModal({
   onSave,
 }: AddSubGenreModalProps) {
   const [subGenreName, setSubGenreName] = useState(initialSubGenreName);
+  const isSaving = useRef(false);
 
   useEffect(() => {
     if (visible) {
+      isSaving.current = false;
       setSubGenreName(initialSubGenreName);
     }
   }, [visible, initialSubGenreName]);
@@ -32,10 +34,22 @@ export default function AddSubGenreModal({
     onClose();
   }
 
-  function handleSave() {
-    if (!subGenreName.trim()) return;
-    onSave(subGenreName.trim());
-    setSubGenreName(initialSubGenreName);
+  async function handleSave() {
+    if (isSaving.current) return;
+
+    const trimmedName = subGenreName.trim();
+
+    if (!trimmedName) {
+      Alert.alert('Missing required fields', 'Sub-genre name is required.');
+      return;
+    }
+
+    isSaving.current = true;
+    try {
+      await onSave(trimmedName);
+    } finally {
+      isSaving.current = false;
+    }
   }
 
   return (

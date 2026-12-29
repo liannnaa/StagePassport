@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "stage-passport-dev",
+    "production": "stage-passport"
+  }
+}

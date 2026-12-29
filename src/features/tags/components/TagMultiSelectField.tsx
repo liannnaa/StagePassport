@@ -6,6 +6,7 @@ import SearchablePickerField, {
 import { colors, radius, spacing } from '../../../theme/tokens';
 
 type Props = {
+  label?: string;
   tags: string[];
   options: PickerOption[];
   onAddTag: (tagName: string) => void;
@@ -15,6 +16,7 @@ type Props = {
 };
 
 export default function TagMultiSelectField({
+  label = 'Tags',
   tags,
   options,
   onAddTag,
@@ -25,7 +27,7 @@ export default function TagMultiSelectField({
   return (
     <>
       <SearchablePickerField
-        label="Tags"
+        label={label}
         selectedLabel={
           tags.length > 0
             ? `${tags.length} tag${tags.length === 1 ? '' : 's'} selected`
