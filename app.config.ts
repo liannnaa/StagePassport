@@ -29,7 +29,7 @@ export default {
   expo: {
     name: 'StagePassport',
     slug: 'StagePassport',
-    version: '1.1.0',
+    version: '1.2.0',
     orientation: 'portrait',
     icon: './assets/icon.png',
     userInterfaceStyle: 'dark',
